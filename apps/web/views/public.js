@@ -553,10 +553,28 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
-  // 7. Login & Back-to-top
+  // 7. Login, clean in-page anchor scrolling (keeps URL free of stale #hashes), & back-to-top
   root.querySelectorAll('[data-open-login]').forEach((el) => el.addEventListener('click', onOpenLogin));
+  root.querySelectorAll('a[href^="#"]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      const href = link.getAttribute('href');
+      if (!href || href === '#') return;
+      if (href === '#top') {
+        e.preventDefault();
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+        if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return;
+      }
+      const target = root.querySelector(href);
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    });
+  });
   root.querySelector('[data-dock-top]')?.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
   });
 
   activeCleanup = () => cleanups.forEach((fn) => fn());
@@ -1016,13 +1034,12 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 
   mountLandingInteractions(container, { onOpenLogin });
 
-  // Restore deep-linked section hash (e.g. /#schedule) immediately after render
-  if (window.location.hash && window.location.hash !== '#top') {
-    const target = container.querySelector(window.location.hash);
-    if (target) {
-      requestAnimationFrame(() => target.scrollIntoView({ behavior: 'auto', block: 'start' }));
-    }
+  // Always start cleanly at the top hero on refresh (clear any leftover #updates / #schedule hash)
+  if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  if (window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
+  window.scrollTo(0, 0);
 
   // Non-blocking background sync — updates dynamic slots cleanly without flashing/reloading the page
   api('/api/v1/public/event')
