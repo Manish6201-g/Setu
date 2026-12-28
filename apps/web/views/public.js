@@ -427,7 +427,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
         darkCurtain.style.setProperty('--curtain-dolly', `${dolly.toFixed(1)}px`);
         darkCurtain.style.setProperty('--curtain-op', String(Math.min(1, 0.3 + eased * 0.7).toFixed(3)));
       }
-      if (bottomDock) bottomDock.classList.toggle('is-dimmed', exposed > 0.14);
+    // Keep floating bottom dock visible & clickable everywhere (matches floo.design)
+    if (bottomDock) bottomDock.classList.remove('is-dimmed');
     }
 
     // E. Dock active section spy
