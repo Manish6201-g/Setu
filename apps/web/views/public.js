@@ -149,6 +149,9 @@ function initHalftoneCanvas(canvas, reduced) {
   };
 
   const draw = () => {
+    const cs = getComputedStyle(canvas.closest('.fd-landing') || document.documentElement);
+    const dotBaseColor = (cs.getPropertyValue('--fd-dot') || '#c6cad8').trim();
+    const dotActiveColor = (cs.getPropertyValue('--fd-ink') || '#4c4d61').trim();
     ctx.clearRect(0, 0, w, h);
     const gap = 16;
     const cols = Math.ceil(w / gap) + 1;
@@ -174,7 +177,7 @@ function initHalftoneCanvas(canvas, reduced) {
         const energy = w1 + w2 + ripple + cursorBoost * 1.15;
         if (energy < 0.18) continue;
         const radius = Math.max(0.75, Math.min(5.2, energy * 2.35));
-        ctx.fillStyle = cursorBoost > 0.2 ? '#4c4d61' : '#c6cad8';
+        ctx.fillStyle = cursorBoost > 0.2 ? dotActiveColor : dotBaseColor;
         ctx.globalAlpha = Math.min(0.78, 0.14 + energy * 0.34);
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -641,6 +644,18 @@ function renderAnnouncementsHtml(announcements) {
     .join('');
 }
 
+function applyAppearance(appearance) {
+  if (!appearance || typeof appearance !== 'object') return;
+  if (appearance.theme === 'light' || appearance.theme === 'dark') {
+    document.documentElement.dataset.theme = appearance.theme;
+    localStorage.setItem('sc_theme', appearance.theme);
+  }
+  if (['studio', 'gold', 'mono', 'pastel', 'ocean', 'sage'].includes(appearance.palette)) {
+    document.documentElement.dataset.palette = appearance.palette;
+    localStorage.setItem('sc_palette', appearance.palette);
+  }
+}
+
 export function renderPublicLanding(container, { onOpenLogin }) {
   teardownLanding();
 
@@ -649,6 +664,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
   const data = cached && typeof cached === 'object'
     ? cached
     : { event: null, schedule: [], announcements: [], stats: {} };
+  if (data.appearance) applyAppearance(data.appearance);
 
   const tracks = Array.isArray(data.tracks) && data.tracks.length ? data.tracks : OFFICIAL_TRACKS;
   const teamsCount = data.stats?.teamsCount ?? 0;
@@ -1046,6 +1062,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
     .then((fresh) => {
       if (!fresh || !container.querySelector('.fd-landing')) return;
       writePublicCache(fresh);
+      if (fresh.appearance) applyAppearance(fresh.appearance);
       const tEl = container.querySelector('[data-stat-teams]');
       const lEl = container.querySelector('[data-stat-labs]');
       const sEl = container.querySelector('[data-schedule-list]');

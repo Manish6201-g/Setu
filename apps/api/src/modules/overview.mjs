@@ -21,14 +21,56 @@ export function registerOverviewRoutes(router) {
     const teamsCount = (await db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId)).c;
     const labsCount = (await db.prepare(`SELECT COUNT(*) AS c FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).c;
     const seatsTotal = (await db.prepare(`SELECT COALESCE(SUM(seat_capacity), 0) AS s FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).s;
+    const settingRows = await db.prepare(`SELECT key, value FROM event_settings WHERE event_id = ? AND key IN ('ui_theme', 'ui_palette')`).all(eventId);
+    const settingsMap = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+    const appearance = {
+      theme: settingsMap.ui_theme === 'dark' ? 'dark' : 'light',
+      palette: ['studio', 'gold', 'mono', 'pastel', 'ocean', 'sage'].includes(settingsMap.ui_palette) ? settingsMap.ui_palette : 'studio',
+    };
     return cacheSet(cacheKey, {
       event,
       schedule,
       announcements,
       tracks: OFFICIAL_TRACKS,
       winnerStructure: WINNER_STRUCTURE,
+      appearance,
       stats: { teamsCount, labsCount, seatsTotal },
     }, 30_000);
+  });
+
+  // Update global public + portal theme/palette (Admin only, stored in event_settings)
+  router.put('/api/v1/event/appearance', async (req) => {
+    const actor = requireRoles(req, ADMIN_ROLES);
+    const eventId = await getEventIdFromReq(req);
+    if (!eventId) throw new HttpError(404, 'No active event');
+    const theme = req.body?.theme === 'dark' ? 'dark' : 'light';
+    const paletteRaw = asString(req.body?.palette, 'Palette', { required: true, max: 20 }).toLowerCase();
+    const allowedPalettes = new Set(['studio', 'gold', 'mono', 'pastel', 'ocean', 'sage']);
+    if (!allowedPalettes.has(paletteRaw)) {
+      throw new HttpError(400, 'Invalid palette');
+    }
+
+    const upsert = async (key, value) => {
+      const existing = await db.prepare('SELECT id FROM event_settings WHERE event_id = ? AND key = ?').get(eventId, key);
+      if (existing) {
+        await db.prepare('UPDATE event_settings SET value = ? WHERE id = ?').run(value, existing.id);
+      } else {
+        await db.prepare('INSERT INTO event_settings (id, event_id, key, value) VALUES (?, ?, ?, ?)').run(newId(), eventId, key, value);
+      }
+    };
+    await upsert('ui_theme', theme);
+    await upsert('ui_palette', paletteRaw);
+    cacheInvalidatePrefix('public:');
+
+    await logAudit({
+      eventId,
+      actor,
+      action: 'event.appearance_updated',
+      entityType: 'event_settings',
+      entityId: eventId,
+      newValues: { theme, palette: paletteRaw },
+    });
+    return { appearance: { theme, palette: paletteRaw } };
   });
 
   // List all event editions (multi-edition reuse via event_id boundary)

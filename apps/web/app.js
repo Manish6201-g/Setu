@@ -2,7 +2,7 @@ import { api, connectRealtime, disconnectRealtime } from './api.js?v=2';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast } from './components.js?v=2';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=19';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=20';
 import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=10';
 import { renderCoordinatorPortal } from './views/coordinator.js?v=3';
 import { renderJudgePortal } from './views/judge.js?v=2';
@@ -11,6 +11,7 @@ import { renderParticipantPortal } from './views/participant.js?v=3';
 const appEl = document.getElementById('app');
 
 const PALETTES = [
+  { id: 'studio', label: 'Studio', sw: ['#ffffff', '#f3f4f7', '#4c4d61', '#16161a'] },
   { id: 'gold', label: 'SHASTRA', sw: ['#f0c473', '#171412', '#b91c1c', '#38bdf8'] },
   { id: 'mono', label: 'Mono', sw: ['#121212', '#ffffff', '#e2e2de', '#a6a6a1'] },
   { id: 'pastel', label: 'Pastel', sw: ['#a9d2f1', '#a7e1ca', '#f1e08f', '#f6b4a3'] },
@@ -23,11 +24,32 @@ const state = {
   route: 'landing', // landing | login | portal
   portal: 'admin',
   section: 'overview',
-  theme: localStorage.getItem('sc_theme') || 'dark',
-  palette: localStorage.getItem('sc_palette') || 'gold',
+  theme: localStorage.getItem('sc_theme') || 'light',
+  palette: localStorage.getItem('sc_palette') || 'studio',
   liveCount: null,
   refreshFn: null,
 };
+
+function persistAppearanceGlobal() {
+  if (!state.user || !ADMIN_ROLES.has(state.user.role)) return;
+  api('/api/v1/event/appearance', {
+    method: 'PUT',
+    body: { theme: state.theme, palette: state.palette },
+  })
+    .then((res) => {
+      try {
+        const raw = localStorage.getItem('sc_public_cache_v1');
+        if (raw && res?.appearance) {
+          const parsed = JSON.parse(raw);
+          parsed.appearance = res.appearance;
+          localStorage.setItem('sc_public_cache_v1', JSON.stringify(parsed));
+        }
+      } catch {}
+    })
+    .catch(() => {
+      // Keep local theme applied even if network blips
+    });
+}
 
 function applyTheme() {
   document.documentElement.dataset.theme = state.theme;
@@ -364,16 +386,19 @@ async function renderApp() {
   appEl.querySelectorAll('[data-set-theme]').forEach((b) => b.addEventListener('click', () => {
     state.theme = b.dataset.setTheme;
     applyTheme();
+    persistAppearanceGlobal();
     renderApp();
   }));
   appEl.querySelectorAll('[data-set-pal]').forEach((b) => b.addEventListener('click', () => {
     state.palette = b.dataset.setPal;
     applyTheme();
+    persistAppearanceGlobal();
     renderApp();
   }));
   appEl.querySelector('#dock-theme-btn')?.addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     applyTheme();
+    persistAppearanceGlobal();
     renderApp();
   });
 

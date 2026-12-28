@@ -2693,3 +2693,162 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
   .fd-hero-sticky .fd-hero-inner { opacity: 1 !important; filter: none !important; transform: none !important; }
   .fd-track-card { transform: none !important; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   STUDIO PALETTE (matches clean floo.design landing page!) + FULL GLOBAL
+   THEME SYNC (.fd-landing follows whichever [data-palette]/[data-theme] is active!)
+   ══════════════════════════════════════════════════════════════════════════ */
+[data-palette="studio"][data-theme="light"] {
+  --cb-bg: #f6f7fa; --cb-mesh-a: #e8eaf2; --cb-mesh-b: #f3f4f7; --cb-mesh-c: #eceef4;
+  --cb-glass: rgba(255,255,255,0.78); --cb-glass-2: rgba(255,255,255,0.92); --cb-glass-3: #ffffff; --cb-rim: rgba(22,22,26,0.08);
+  --cb-float: #ffffff; --cb-surface: #f3f4f7; --cb-surface-2: #e8eaf0;
+  --cb-well: rgba(22,22,26,0.05); --cb-line: #e6e8ef; --cb-line-2: #d4d8e2;
+  --cb-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 18px 40px -28px rgba(22,22,26,0.18);
+  --cb-shadow-pop: 0 24px 60px -18px rgba(22,22,26,0.22), 0 2px 6px rgba(0,0,0,0.06);
+  --cb-text: #16161a; --cb-muted: #4c4d61; --cb-faint: #70728f;
+  --cb-primary: #16161a; --cb-primary-2: #70728f; --cb-primary-ink: #16161a; --cb-primary-soft: #eef0f5;
+  --cb-pill: #16161a; --cb-on-pill: #ffffff; --cb-dock: #16161a; --cb-on-dock: #ffffff;
+  --cb-sky: #16161a; --cb-mint: #d9f5e6; --cb-lemon: #e8eaf0; --cb-coral: #f3e4e4;
+  --cb-ocean: #101013; --cb-oc-1: #ffffff; --cb-oc-2: #a3a3ad; --cb-oc-3: #34d1a4;
+  --cb-c1: #16161a; --cb-c2: #a3a5b8; --cb-c3: #22c55e; --cb-c4: #4c4d61; --cb-c5: #c8cbd8;
+  --cb-hatch: rgba(22,22,26,0.12); --cb-hatch-bg: rgba(22,22,26,0.03);
+  --cb-heat-0: #eef0f5; --cb-heat-1: #d9dce6; --cb-heat-2: #b4b7c7; --cb-heat-3: #6c6f85; --cb-heat-4: #16161a;
+  --cb-up: #15803d; --cb-up-soft: #dcfce7; --cb-down: #b91c1c; --cb-down-soft: #fee2e2;
+  --cb-warn: #a16207; --cb-warn-soft: #fef3c7; --cb-sea: #334155; --cb-sea-soft: #e2e8f0;
+  color-scheme: light;
+}
+[data-palette="studio"][data-theme="light"] .cb-sky {
+  --cb-text: #f6f7fa; --cb-muted: rgba(246,247,250,0.78); --cb-faint: rgba(246,247,250,0.68);
+  --cb-well: rgba(255,255,255,0.14); --cb-line: rgba(255,255,255,0.16); --cb-line-2: rgba(255,255,255,0.26);
+  color: #f6f7fa;
+}
+[data-palette="studio"][data-theme="dark"] {
+  --cb-bg: #0c0c0f; --cb-mesh-a: rgba(112,114,143,0.16); --cb-mesh-b: rgba(52,209,164,0.08); --cb-mesh-c: rgba(255,255,255,0.05);
+  --cb-glass: rgba(22,22,26,0.78); --cb-glass-2: rgba(29,29,34,0.88); --cb-glass-3: #24242b; --cb-rim: rgba(255,255,255,0.1);
+  --cb-float: #16161a; --cb-surface: #1d1d22; --cb-surface-2: #24242b;
+  --cb-well: rgba(255,255,255,0.07); --cb-line: rgba(255,255,255,0.1); --cb-line-2: rgba(255,255,255,0.18);
+  --cb-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 24px 48px -28px rgba(0,0,0,0.85);
+  --cb-shadow-pop: 0 24px 60px -16px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.1);
+  --cb-text: #f3f4f7; --cb-muted: #b8bac8; --cb-faint: #8f92a6;
+  --cb-primary: #f3f4f7; --cb-primary-2: #70728f; --cb-primary-ink: #ffffff; --cb-primary-soft: rgba(255,255,255,0.12);
+  --cb-pill: #f3f4f7; --cb-on-pill: #101013; --cb-dock: rgba(22,22,26,0.92); --cb-on-dock: #f3f4f7;
+  --cb-sky: #e8eaf0; --cb-mint: #b2f0d5; --cb-lemon: #d4d6e2; --cb-coral: #e5b8b8;
+  --cb-ocean: #1d1d22; --cb-oc-1: #ffffff; --cb-oc-2: #a3a3ad; --cb-oc-3: #34d1a4;
+  --cb-c1: #f3f4f7; --cb-c2: #70728f; --cb-c3: #34d1a4; --cb-c4: #b8bac8; --cb-c5: #4c4d61;
+  --cb-hatch: rgba(255,255,255,0.18); --cb-hatch-bg: rgba(255,255,255,0.03);
+  --cb-heat-0: #1a1a20; --cb-heat-1: #2b2c36; --cb-heat-2: #4a4c5e; --cb-heat-3: #8e91a6; --cb-heat-4: #f3f4f7;
+  --cb-up: #4ade80; --cb-up-soft: rgba(74,222,128,0.15); --cb-down: #f87171; --cb-down-soft: rgba(248,113,113,0.15);
+  --cb-warn: #fbbf24; --cb-warn-soft: rgba(251,191,36,0.15); --cb-sea: #93c5fd; --cb-sea-soft: rgba(147,197,253,0.15);
+  color-scheme: dark;
+}
+
+/* ── Bind Landing Page (.fd-landing) to Active Global Theme/Palette ───── */
+.fd-landing {
+  --fd-page: var(--cb-float);
+  --fd-surface: var(--cb-surface);
+  --fd-surface-2: var(--cb-well);
+  --fd-line: var(--cb-line);
+  --fd-ink: var(--cb-text);
+  --fd-body: var(--cb-muted);
+  --fd-muted: var(--cb-faint);
+  --fd-dot: var(--cb-line-2);
+  --fd-btn-bg: var(--cb-pill);
+  --fd-btn-ink: var(--cb-on-pill);
+  --fd-accent: var(--cb-primary);
+  --fd-lamp: #22c55e;
+  --fd-night: #050507;
+}
+[data-palette="studio"][data-theme="light"] .fd-landing {
+  --fd-page: #ffffff;
+  --fd-surface: #f3f4f7;
+  --fd-surface-2: #e8eaf0;
+  --fd-line: #e6e8ef;
+  --fd-ink: #16161a;
+  --fd-body: #4c4d61;
+  --fd-muted: #70728f;
+  --fd-dot: #c6cad8;
+  --fd-btn-bg: #16161a;
+  --fd-btn-ink: #ffffff;
+  --fd-accent: #16161a;
+}
+
+/* Ensure every surface inside .fd-landing respects the selected theme cleanly */
+.fd-landing .fd-rl {
+  background: var(--fd-page);
+}
+.fd-landing .fd-tilt-frame {
+  background: var(--fd-page);
+  border-color: var(--fd-line);
+}
+.fd-landing .fd-track-card:hover {
+  background: var(--fd-surface-2);
+  border-color: var(--cb-line-2);
+}
+.fd-landing .fd-btn-dark {
+  background: var(--fd-btn-bg);
+  color: var(--fd-btn-ink);
+}
+.fd-landing .fd-btn-inner {
+  background: var(--fd-btn-bg);
+  color: var(--fd-btn-ink);
+}
+.fd-landing .fd-btn-orbit {
+  background: var(--fd-btn-bg);
+}
+.fd-landing .fd-chip.is-dark,
+.fd-landing .fd-ruler-glider {
+  background: var(--fd-btn-bg);
+  color: var(--fd-btn-ink);
+  border-color: var(--fd-btn-bg);
+}
+.fd-landing .fd-ruler-step {
+  background: var(--fd-page);
+  color: var(--fd-body);
+}
+.fd-landing .fd-ruler-step.is-active {
+  background: transparent;
+  color: var(--fd-btn-ink);
+}
+.fd-landing .fd-ruler-step.is-active .fd-ruler-num {
+  background: color-mix(in srgb, var(--fd-btn-ink) 18%, transparent);
+  color: var(--fd-btn-ink);
+}
+.fd-landing .fd-ruler-progress i {
+  background: var(--fd-accent);
+}
+.fd-landing .fd-scroll-prog i {
+  background: linear-gradient(90deg, var(--fd-ink), var(--fd-accent));
+}
+.fd-landing .fd-podium-bar {
+  background: var(--cb-ocean);
+  color: #f6f7fa;
+}
+.fd-landing .fd-notice-item,
+.fd-landing .fd-hl-btns button {
+  background: var(--fd-page);
+  border-color: var(--fd-line);
+}
+.fd-landing .fd-notice-item { border-color: var(--fd-line); }
+.fd-landing .fd-bio-word { color: color-mix(in srgb, var(--fd-muted) 45%, transparent); }
+.fd-landing .fd-bio-word.is-lit { color: var(--fd-ink); }
+.fd-landing .hl__line path { stroke: var(--fd-accent); }
+.fd-landing .fd-dock-wrap .fd-blob { background: #141418; }
+.fd-landing .fd-dock-links a { color: #d4d4dc; }
+.fd-landing .fd-dock-links a:hover,
+.fd-landing .fd-dock-links a.is-active { color: #ffffff; }
+.fd-landing .fd-dock-cta { color: #ffffff; }
+[data-theme="dark"] .fd-landing .fd-track-glow {
+  background: radial-gradient(280px circle at var(--gx, 50%) var(--gy, 50%), color-mix(in srgb, var(--fd-accent) 18%, transparent), transparent 65%);
+}
+[data-theme="dark"] .fd-landing .fd-tilt-shine {
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 35%), rgba(255,255,255,0.12), transparent 60%);
+}
+[data-theme="dark"] .fd-landing .fd-status-pill {
+  background: var(--fd-surface-2);
+  color: var(--fd-ink);
+}
+[data-theme="dark"] .fd-landing .fd-mono-tag {
+  background: var(--fd-surface-2);
+  color: var(--fd-ink);
+  border-color: var(--fd-line);
+}
