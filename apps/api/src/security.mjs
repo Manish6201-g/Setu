@@ -1,0 +1,199 @@
+import crypto from 'node:crypto';
+import { CONFIG, nowIsoUtc, ADMIN_ROLES } from './config.mjs';
+import { db } from './db.mjs';
+
+export function newId() {
+  return crypto.randomUUID();
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${hash}`;
+}
+
+export function verifyPassword(password, stored) {
+  if (!stored || !stored.startsWith('scrypt:')) return false;
+  const [, salt, originalHash] = stored.split(':');
+  if (!salt || !originalHash) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const original = Buffer.from(originalHash, 'hex');
+  if (derived.length !== original.length) return false;
+  return crypto.timingSafeEqual(derived, original);
+}
+
+export function hashToken(token) {
+  return crypto.createHmac('sha256', CONFIG.sessionSecret).update(token).digest('hex');
+}
+
+export function createSession(userId, req) {
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashToken(rawToken);
+  const id = newId();
+  const createdAt = nowIsoUtc();
+  const expiresAt = new Date(Date.now() + CONFIG.sessionTtlMs).toISOString();
+  db.prepare(
+    `INSERT INTO sessions (id, user_id, token_hash, expires_at, ip_address, user_agent, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    userId,
+    tokenHash,
+    expiresAt,
+    req?.socket?.remoteAddress || null,
+    (req?.headers?.['user-agent'] || '').slice(0, 200),
+    createdAt
+  );
+  return { rawToken, expiresAt };
+}
+
+export function revokeSession(rawToken) {
+  if (!rawToken) return;
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+}
+
+export function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+export function extractToken(req) {
+  const auth = req.headers?.authorization;
+  if (auth && auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  const cookies = parseCookies(req.headers?.cookie);
+  if (cookies[CONFIG.sessionCookieName]) return cookies[CONFIG.sessionCookieName];
+  if (req.query?.token) return String(req.query.token);
+  return null;
+}
+
+export function getAuthUser(req) {
+  const rawToken = extractToken(req);
+  if (!rawToken) return null;
+  const tokenHash = hashToken(rawToken);
+  const row = db
+    .prepare(
+      `SELECT s.id AS session_id, s.expires_at,
+              u.id, u.email, u.full_name, u.phone, u.role_code, u.is_active, u.mfa_enabled
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`
+    )
+    .get(tokenHash);
+  if (!row || !row.is_active) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
+    return null;
+  }
+  return {
+    id: row.id,
+    email: row.email,
+    fullName: row.full_name,
+    phone: row.phone,
+    role: row.role_code,
+    mfaEnabled: Boolean(row.mfa_enabled),
+    sessionId: row.session_id,
+    rawToken,
+  };
+}
+
+export function setSessionCookie(res, rawToken, expiresAt) {
+  const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+  const parts = [
+    `${CONFIG.sessionCookieName}=${encodeURIComponent(rawToken)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAge}`,
+  ];
+  if (CONFIG.cookieSecure) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+export function clearSessionCookie(res) {
+  const parts = [
+    `${CONFIG.sessionCookieName}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (CONFIG.cookieSecure) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+export class HttpError extends Error {
+  constructor(status, message, details = null) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export function requireAuth(req) {
+  if (!req.user) throw new HttpError(401, 'Authentication required');
+  return req.user;
+}
+
+export function requireRoles(req, allowedSet) {
+  const user = requireAuth(req);
+  if (!allowedSet.has(user.role)) {
+    throw new HttpError(403, `Access denied for role '${user.role}'`);
+  }
+  return user;
+}
+
+export function isAdmin(user) {
+  return Boolean(user && ADMIN_ROLES.has(user.role));
+}
+
+/**
+ * Returns the coordinator's active or all assigned labs for scoping.
+ */
+export function getCoordinatorAssignments(userId, eventId) {
+  return db
+    .prepare(
+      `SELECT ca.*, l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.seat_capacity
+       FROM coordinator_lab_assignments ca
+       JOIN labs l ON l.id = ca.lab_id
+       WHERE ca.event_id = ? AND ca.coordinator_id = ? AND ca.status != 'cancelled'
+       ORDER BY ca.start_time ASC`
+    )
+    .all(eventId, userId);
+}
+
+/**
+ * Returns the judge profile & assigned lab/team IDs for scoping.
+ */
+export function getJudgeScope(userId, eventId) {
+  const judge = db.prepare('SELECT * FROM judges WHERE event_id = ? AND user_id = ?').get(eventId, userId);
+  if (!judge) return null;
+  const labs = db
+    .prepare('SELECT lab_id FROM judge_lab_assignments WHERE event_id = ? AND judge_id = ?')
+    .all(eventId, judge.id)
+    .map((r) => r.lab_id);
+  const teams = db
+    .prepare('SELECT team_id FROM judge_team_assignments WHERE event_id = ? AND judge_id = ?')
+    .all(eventId, judge.id)
+    .map((r) => r.team_id);
+  return { judge, labIds: new Set(labs), teamIds: new Set(teams) };
+}
+
+/**
+ * Escapes CSV cell values safely and prevents formula injection.
+ */
+export function csvCell(val) {
+  let s = val == null ? '' : String(val);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (s.includes('"') || s.includes(',') || s.includes('\n')) {
+    return `"${s.replaceAll('"', '""')}"`;
+  }
+  return s;
+}

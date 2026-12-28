@@ -1,0 +1,24 @@
+{
+  "name": "shasthra-command",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SHASTRA COMMAND — Event Management Platform for SHASTRA 2027 (CodeZen, CGC University Mohali)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node apps/api/src/server.mjs",
+    "dev": "node --watch apps/api/src/server.mjs",
+    "seed": "node apps/api/src/seed.mjs --force",
+    "test": "node --test apps/api/test/*.test.mjs",
+    "build:web": "node infrastructure/scripts/build-web.mjs"
+  },
+  "keywords": [
+    "hackathon",
+    "shasthra-2027",
+    "codezen",
+    "event-management",
+    "aws-free-tier"
+  ]
+}

@@ -1,0 +1,18 @@
+[Unit]
+Description=SHASTHRA COMMAND Event Management Platform API & Web
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/shasthra-command
+EnvironmentFile=/opt/shasthra-command/.env
+ExecStart=/usr/bin/node apps/api/src/server.mjs
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+MemoryMax=450M
+
+[Install]
+WantedBy=multi-user.target

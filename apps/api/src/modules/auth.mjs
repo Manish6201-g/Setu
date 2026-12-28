@@ -1,0 +1,190 @@
+import { db, getEventIdFromReq, runTx } from '../db.mjs';
+import {
+  newId,
+  hashPassword,
+  verifyPassword,
+  createSession,
+  revokeSession,
+  setSessionCookie,
+  clearSessionCookie,
+  requireAuth,
+  requireRoles,
+  HttpError,
+  getCoordinatorAssignments,
+  getJudgeScope,
+} from '../security.mjs';
+import { asEmail, asString } from '../validation.mjs';
+import { ADMIN_ROLES, nowIsoUtc } from '../config.mjs';
+import { logAudit } from '../audit.mjs';
+
+function buildUserProfile(user, eventId) {
+  const base = {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    phone: user.phone,
+    role: user.role,
+    mfaEnabled: user.mfaEnabled,
+  };
+  if (user.role === 'lab_coordinator' && eventId) {
+    base.coordinatorAssignments = getCoordinatorAssignments(user.id, eventId);
+  }
+  if (user.role === 'judge' && eventId) {
+    const scope = getJudgeScope(user.id, eventId);
+    base.judgeProfile = scope?.judge || null;
+  }
+  if (['participant', 'team_leader'].includes(user.role) && eventId) {
+    base.participant = db
+      .prepare('SELECT id, registration_code, checked_in, movement_state, qr_token FROM participants WHERE user_id = ? AND event_id = ?')
+      .get(user.id, eventId) || null;
+  }
+  return base;
+}
+
+export function registerAuthRoutes(router) {
+  // Public login
+  router.post('/api/v1/auth/login', async (req, res) => {
+    router.checkRateLimit(`login:${req.socket.remoteAddress || 'anon'}`, 30, 60_000);
+    const email = asEmail(req.body?.email);
+    const password = asString(req.body?.password, 'Password', { required: true, min: 4, max: 128 });
+
+    const row = db
+      .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
+      .get(email);
+    if (!row || !row.is_active || !verifyPassword(password, row.password_hash)) {
+      throw new HttpError(401, 'Invalid email or password');
+    }
+
+    const { rawToken, expiresAt } = createSession(row.id, req);
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIsoUtc(), row.id);
+    setSessionCookie(res, rawToken, expiresAt);
+
+    const eventId = getEventIdFromReq(req);
+    const userObj = {
+      id: row.id,
+      email: row.email,
+      fullName: row.full_name,
+      phone: row.phone,
+      role: row.role_code,
+      mfaEnabled: Boolean(row.mfa_enabled),
+    };
+    logAudit({
+      eventId,
+      actor: userObj,
+      action: 'auth.login',
+      entityType: 'user',
+      entityId: row.id,
+    });
+    return {
+      user: buildUserProfile(userObj, eventId),
+      token: rawToken,
+      expiresAt,
+    };
+  });
+
+  // Note: Public participant self-registration has been removed per scope change.
+  // Participants register externally and enter SHASTRA COMMAND via admin CSV import.
+
+  router.post('/api/v1/auth/logout', async (req, res) => {
+    if (req.user?.rawToken) {
+      revokeSession(req.user.rawToken);
+    }
+    clearSessionCookie(res);
+    return { ok: true };
+  });
+
+  router.get('/api/v1/auth/me', async (req) => {
+    const user = requireAuth(req);
+    const eventId = getEventIdFromReq(req);
+    return { user: buildUserProfile(user, eventId) };
+  });
+
+  // Admin: list users
+  router.get('/api/v1/users', async (req) => {
+    requireRoles(req, ADMIN_ROLES);
+    const users = db
+      .prepare(
+        `SELECT id, email, full_name, phone, role_code, is_active, mfa_enabled, last_login_at, created_at
+         FROM users ORDER BY created_at DESC LIMIT 500`
+      )
+      .all();
+    return { users };
+  });
+
+  // Admin: create staff / coordinator / judge user account
+  router.post('/api/v1/users', async (req) => {
+    const actor = requireRoles(req, ADMIN_ROLES);
+    const eventId = getEventIdFromReq(req);
+    const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
+    const email = asEmail(req.body?.email);
+    const password = asString(req.body?.password, 'Password', { required: true, min: 8, max: 128 });
+    const phone = asString(req.body?.phone, 'Phone', { max: 30 });
+    const roleCode = asString(req.body?.roleCode, 'Role', { required: true, max: 50 });
+
+    const exists = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+    if (exists) throw new HttpError(409, 'Email already in use');
+
+    const userId = newId();
+    const ts = nowIsoUtc();
+    runTx(() => {
+      db.prepare(
+        `INSERT INTO users (id, email, password_hash, full_name, phone, role_code, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(userId, email, hashPassword(password), fullName, phone, roleCode, ts, ts);
+
+      if (roleCode === 'judge' && eventId) {
+        const jCount = db.prepare('SELECT COUNT(*) AS c FROM judges WHERE event_id = ?').get(eventId).c;
+        db.prepare(
+          `INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          newId(),
+          eventId,
+          userId,
+          `CZ-JD-${String(jCount + 1).padStart(3, '0')}`,
+          asString(req.body?.organisation, 'Organisation', { max: 120 }) || 'External Expert',
+          asString(req.body?.expertise, 'Expertise', { max: 160 }) || 'General Engineering',
+          1.0
+        );
+      }
+
+      logAudit({
+        eventId,
+        actor,
+        action: 'user.created',
+        entityType: 'user',
+        entityId: userId,
+        after: { email, fullName, roleCode },
+      });
+    });
+
+    return { status: 201, body: { id: userId, email, fullName, roleCode } };
+  });
+
+  // Admin: toggle active status or change role
+  router.patch('/api/v1/users/:id', async (req) => {
+    const actor = requireRoles(req, ADMIN_ROLES);
+    const eventId = getEventIdFromReq(req);
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+    if (!target) throw new HttpError(404, 'User not found');
+
+    const isActive = req.body?.isActive != null ? (req.body.isActive ? 1 : 0) : target.is_active;
+    const roleCode = req.body?.roleCode ? asString(req.body.roleCode, 'Role', { required: true }) : target.role_code;
+    db.prepare('UPDATE users SET is_active = ?, role_code = ?, updated_at = ? WHERE id = ?').run(
+      isActive,
+      roleCode,
+      nowIsoUtc(),
+      target.id
+    );
+    logAudit({
+      eventId,
+      actor,
+      action: 'user.updated',
+      entityType: 'user',
+      entityId: target.id,
+      before: { is_active: target.is_active, role_code: target.role_code },
+      after: { is_active: isActive, role_code: roleCode },
+    });
+    return { ok: true };
+  });
+}
