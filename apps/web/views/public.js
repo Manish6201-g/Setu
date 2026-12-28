@@ -562,16 +562,75 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   activeCleanup = () => cleanups.forEach((fn) => fn());
 }
 
-export async function renderPublicLanding(container, { onOpenLogin }) {
-  teardownLanding();
-  container.innerHTML = `<div style="min-height:100dvh;display:grid;place-items:center;background:#fff;color:#70728f;font-family:'DM Sans',sans-serif;font-size:14px">Loading SHASTRA 2027…</div>`;
+const PUBLIC_CACHE_KEY = 'sc_public_cache_v1';
 
-  let data = { event: null, schedule: [], announcements: [], stats: {} };
+function readPublicCache() {
   try {
-    data = await api('/api/v1/public/event');
+    const raw = localStorage.getItem(PUBLIC_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    // fallback if API offline
+    return null;
   }
+}
+
+function writePublicCache(data) {
+  try {
+    localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function renderScheduleHtml(schedule) {
+  const list = Array.isArray(schedule) ? schedule : [];
+  if (!list.length) return '<p class="fd-sub">Syncing live schedule…</p>';
+  return list
+    .map(
+      (s) => `
+      <div class="fd-tl-row">
+        <div class="fd-tl-time">
+          <strong>${esc(s.day_label)}</strong>
+          <span>${esc(fmtIst(s.starts_at, false))}</span>
+        </div>
+        <div class="fd-tl-body">
+          <div class="fd-tl-title">
+            <strong>${esc(s.title)}</strong>
+            <span class="fd-mono-tag is-subtle">${esc(s.category)}</span>
+          </div>
+          <p>${esc(s.description || '')}</p>
+          <small>${esc(s.venue)}</small>
+        </div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderAnnouncementsHtml(announcements) {
+  const list = Array.isArray(announcements) ? announcements : [];
+  if (!list.length) return '<p class="fd-sub">No announcements yet.</p>';
+  return list
+    .map(
+      (a) => `
+      <div class="fd-notice-item">
+        <div class="fd-notice-top">
+          <strong>${esc(a.title)}</strong>
+          ${a.priority === 'urgent' ? badge('Urgent', 'red') : a.priority === 'important' ? badge('Important', 'amber') : ''}
+        </div>
+        <p>${esc(a.message)}</p>
+        <small>${esc(fmtIst(a.created_at))}</small>
+      </div>`
+    )
+    .join('');
+}
+
+export function renderPublicLanding(container, { onOpenLogin }) {
+  teardownLanding();
+
+  // Instant 0ms render from cached snapshot (or clean static defaults) — no blocking "Loading..." flash!
+  const cached = readPublicCache();
+  const data = cached && typeof cached === 'object'
+    ? cached
+    : { event: null, schedule: [], announcements: [], stats: {} };
 
   const tracks = Array.isArray(data.tracks) && data.tracks.length ? data.tracks : OFFICIAL_TRACKS;
   const teamsCount = data.stats?.teamsCount ?? 0;
@@ -732,8 +791,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
                 <div class="fd-tilt-stats">
                   <div><strong>1,000+</strong><span>Target</span></div>
                   <div><strong>24h</strong><span>Build</span></div>
-                  <div><strong>${esc(teamsCount)}</strong><span>Teams</span></div>
-                  <div><strong>${esc(labsCount)}</strong><span>Labs</span></div>
+                  <div><strong data-stat-teams>${esc(teamsCount)}</strong><span>Teams</span></div>
+                  <div><strong data-stat-labs>${esc(labsCount)}</strong><span>Labs</span></div>
                 </div>
                 <div class="fd-tilt-foot">
                   <span class="fd-mono-muted">Event Operations Baseline</span>
@@ -860,23 +919,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
                   <strong>Event Timeline</strong>
                   <span class="fd-mono-tag">24-Hour Run</span>
                 </div>
-                <div class="fd-tl">
-                  ${(data.schedule || []).map((s) => `
-                    <div class="fd-tl-row">
-                      <div class="fd-tl-time">
-                        <strong>${esc(s.day_label)}</strong>
-                        <span>${esc(fmtIst(s.starts_at, false))}</span>
-                      </div>
-                      <div class="fd-tl-body">
-                        <div class="fd-tl-title">
-                          <strong>${esc(s.title)}</strong>
-                          <span class="fd-mono-tag is-subtle">${esc(s.category)}</span>
-                        </div>
-                        <p>${esc(s.description || '')}</p>
-                        <small>${esc(s.venue)}</small>
-                      </div>
-                    </div>
-                  `).join('') || '<p class="fd-sub">Schedule coming soon.</p>'}
+                <div class="fd-tl" data-schedule-list>
+                  ${renderScheduleHtml(data.schedule)}
                 </div>
               </div>
 
@@ -885,17 +929,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
                   <strong>Announcements</strong>
                   <span class="fd-status-pill is-sm"><i class="fd-lamp" aria-hidden="true"></i>Live</span>
                 </div>
-                <div class="fd-notices">
-                  ${(data.announcements || []).map((a) => `
-                    <div class="fd-notice-item">
-                      <div class="fd-notice-top">
-                        <strong>${esc(a.title)}</strong>
-                        ${a.priority === 'urgent' ? badge('Urgent', 'red') : a.priority === 'important' ? badge('Important', 'amber') : ''}
-                      </div>
-                      <p>${esc(a.message)}</p>
-                      <small>${esc(fmtIst(a.created_at))}</small>
-                    </div>
-                  `).join('') || '<p class="fd-sub">No announcements yet.</p>'}
+                <div class="fd-notices" data-announcements-list>
+                  ${renderAnnouncementsHtml(data.announcements)}
                 </div>
               </div>
             </div>
@@ -994,6 +1029,32 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
   `;
 
   mountLandingInteractions(container, { onOpenLogin });
+
+  // Restore deep-linked section hash (e.g. /#schedule) immediately after render
+  if (window.location.hash && window.location.hash !== '#top') {
+    const target = container.querySelector(window.location.hash);
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView({ behavior: 'auto', block: 'start' }));
+    }
+  }
+
+  // Non-blocking background sync — updates dynamic slots cleanly without flashing/reloading the page
+  api('/api/v1/public/event')
+    .then((fresh) => {
+      if (!fresh || !container.querySelector('.fd-landing')) return;
+      writePublicCache(fresh);
+      const tEl = container.querySelector('[data-stat-teams]');
+      const lEl = container.querySelector('[data-stat-labs]');
+      const sEl = container.querySelector('[data-schedule-list]');
+      const aEl = container.querySelector('[data-announcements-list]');
+      if (tEl && fresh.stats?.teamsCount !== undefined) tEl.textContent = String(fresh.stats.teamsCount);
+      if (lEl && fresh.stats?.labsCount !== undefined) lEl.textContent = String(fresh.stats.labsCount);
+      if (sEl && Array.isArray(fresh.schedule)) sEl.innerHTML = renderScheduleHtml(fresh.schedule);
+      if (aEl && Array.isArray(fresh.announcements)) aEl.innerHTML = renderAnnouncementsHtml(fresh.announcements);
+    })
+    .catch(() => {
+      // Keep cached/default view calmly if API is waking up or offline
+    });
 }
 
 export function renderLoginPage(container, { onBack, onLoggedIn }) {
