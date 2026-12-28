@@ -104,6 +104,14 @@ function hlSpan(text) {
   return `<span class="hl" data-hl-draw>${esc(text)}<svg class="hl__line" viewBox="0 0 120 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 10.5C34 4.2 82 3.1 118 9.2" /></svg></span>`;
 }
 
+function wrapSlWords(text, baseDelay = 0) {
+  return String(text || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word, i) => `<span class="fd-sl-word" style="--wd:${baseDelay + i * 26}ms">${esc(word)}</span>`)
+    .join(' ');
+}
+
 let activeCleanup = null;
 
 function teardownLanding() {
@@ -233,7 +241,11 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   cleanups.push(initHalftoneCanvas(root.querySelector('[data-dot-canvas]'), reduced));
 
   // Elements
+  const heroPinned = root.querySelector('[data-hero-pinned]');
   const heroCopy = root.querySelector('[data-fd-hero]');
+  const heroBioStage = root.querySelector('[data-fd-bio-stage]');
+  const heroBioHl = heroBioStage?.querySelector('[data-hl-draw]');
+  const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const tiltCard = root.querySelector('[data-fd-tilt]');
   const bottomDock = root.querySelector('[data-fd-dock]');
   const revealSpacer = root.querySelector('[data-reveal-spacer]');
@@ -245,6 +257,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const rulerSection = root.querySelector('[data-ruler-scroll]');
   const rulerTrack = root.querySelector('[data-ruler-track]');
   const rulerGlider = root.querySelector('[data-ruler-glider]');
+  const rulerFill = root.querySelector('[data-ruler-fill]');
   const rulerBtns = Array.from(root.querySelectorAll('[data-step-btn]'));
   const stepBody = root.querySelector('[data-step-body]');
   const stepNum = root.querySelector('[data-step-num]');
@@ -274,14 +287,19 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     const apply = () => {
       if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
       if (stepTitle) {
-        stepTitle.textContent = step.title;
         if (animateText && !reduced) {
-          stepTitle.classList.remove('is-sharpen');
-          void stepTitle.offsetWidth;
-          stepTitle.classList.add('is-sharpen');
+          stepTitle.innerHTML = wrapSlWords(step.title, 0);
+        } else {
+          stepTitle.textContent = step.title;
         }
       }
-      if (stepDesc) stepDesc.textContent = step.desc;
+      if (stepDesc) {
+        if (animateText && !reduced) {
+          stepDesc.innerHTML = wrapSlWords(step.desc, 120);
+        } else {
+          stepDesc.textContent = step.desc;
+        }
+      }
       if (stepMeta) stepMeta.textContent = step.meta;
     };
     if (!animateText || reduced || !stepBody) { apply(); return; }
@@ -289,7 +307,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     setTimeout(() => {
       apply();
       stepBody.classList.remove('is-swapping');
-    }, 140);
+    }, 120);
   };
 
   requestAnimationFrame(() => moveGlider(rulerBtns[0]));
@@ -345,11 +363,34 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     if (Math.abs(targetY - smoothY) < 0.35) smoothY = targetY;
     const vh = window.innerHeight || 800;
 
-    // A. Pinned Hero translate + subtle depth scale (mirrors floo.design .hero-copy scroll translate)
-    if (!reduced && heroCopy) {
-      const p = Math.min(1, smoothY / (vh * 0.9));
-      heroCopy.style.transform = `translate3d(0, ${(-p * 110).toFixed(1)}px, 0) scale(${(1 - p * 0.05).toFixed(3)})`;
-      heroCopy.style.opacity = String(Math.max(0.12, 1 - p * 0.92).toFixed(3));
+    // 0. Razor-thin top scroll progress hairline
+    if (scrollProgBar) {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - vh);
+      scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / maxScroll)).toFixed(4)})`;
+    }
+
+    // A. Two-Stage Pinned Hero Crossfade (exact floo.design .intro.is-pinned!)
+    if (!reduced && heroPinned && heroCopy && heroBioStage) {
+      const hr = heroPinned.getBoundingClientRect();
+      const span = Math.max(1, hr.height - vh);
+      const hp = Math.min(1, Math.max(0, -hr.top / span));
+      // Stage 1: Hero lifts, scales slightly, softens & fades out (0 -> 0.48)
+      const outP = Math.min(1, Math.max(0, hp / 0.48));
+      const outEase = srEaseOutQuart(outP);
+      heroCopy.style.transform = `translate3d(0, ${(-outEase * 96).toFixed(1)}px, 0) scale(${(1 - outEase * 0.08).toFixed(3)})`;
+      heroCopy.style.opacity = String((1 - outEase).toFixed(3));
+      heroCopy.style.filter = outEase > 0.05 ? `blur(${(outEase * 10).toFixed(1)}px)` : 'none';
+      heroCopy.style.pointerEvents = outEase > 0.7 ? 'none' : 'auto';
+      // Stage 2: Centered bio statement rises & sharpens into the exact same pinned viewport (0.34 -> 0.78)
+      const inP = Math.min(1, Math.max(0, (hp - 0.34) / 0.44));
+      const inEase = srEaseOutQuart(inP);
+      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 52).toFixed(1)}px, 0) scale(${(0.95 + inEase * 0.05).toFixed(3)})`;
+      heroBioStage.style.opacity = String(inEase.toFixed(3));
+      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 10).toFixed(1)}px)` : 'none';
+      heroBioStage.style.pointerEvents = inEase > 0.4 ? 'auto' : 'none';
+      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.42);
+    } else if (reduced && heroBioHl) {
+      heroBioHl.classList.add('is-on');
     }
 
     // B. 3D Highlight Showcase Card (--rl-tilt scroll rotation)
@@ -362,13 +403,14 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
     }
 
-    // C. Scroll-pinned 5-Step Ruler progression
-    if (rulerSection && performance.now() > manualLockUntil) {
+    // C. Scroll-pinned 5-Step Ruler progression + live progress bar fill
+    if (rulerSection) {
       const rr = rulerSection.getBoundingClientRect();
       const scrollable = Math.max(1, rr.height - vh);
-      if (rr.top <= 40 && rr.bottom >= vh * 0.35) {
-        const prog = Math.min(0.999, Math.max(0, -rr.top / scrollable));
-        const idx = Math.floor(prog * JOURNEY_STEPS.length);
+      const prog = Math.min(1, Math.max(0, -rr.top / scrollable));
+      if (rulerFill) rulerFill.style.transform = `scaleX(${prog.toFixed(4)})`;
+      if (performance.now() > manualLockUntil && rr.top <= 40 && rr.bottom >= vh * 0.35) {
+        const idx = Math.min(JOURNEY_STEPS.length - 1, Math.floor(prog * JOURNEY_STEPS.length));
         if (idx !== activeStep) setStep(idx, true);
       }
     }
@@ -484,17 +526,29 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
-  // 6. Track card pointer radial glow
+  // 6. Track card 3D perspective pointer tilt + radial glow
   if (!reduced) {
     root.querySelectorAll('.fd-track-card').forEach((card) => {
       const onMove = (e) => {
         if (e.pointerType !== 'mouse') return;
         const r = card.getBoundingClientRect();
-        card.style.setProperty('--gx', `${(((e.clientX - r.left) / r.width) * 100).toFixed(1)}%`);
-        card.style.setProperty('--gy', `${(((e.clientY - r.top) / r.height) * 100).toFixed(1)}%`);
+        const px = (e.clientX - r.left) / r.width;
+        const py = (e.clientY - r.top) / r.height;
+        card.style.setProperty('--gx', `${(px * 100).toFixed(1)}%`);
+        card.style.setProperty('--gy', `${(py * 100).toFixed(1)}%`);
+        card.style.setProperty('--trx', `${((0.5 - py) * 7).toFixed(2)}deg`);
+        card.style.setProperty('--try', `${((px - 0.5) * 8).toFixed(2)}deg`);
+      };
+      const onLeave = () => {
+        card.style.setProperty('--trx', '0deg');
+        card.style.setProperty('--try', '0deg');
       };
       card.addEventListener('pointermove', onMove);
-      cleanups.push(() => card.removeEventListener('pointermove', onMove));
+      card.addEventListener('pointerleave', onLeave);
+      cleanups.push(() => {
+        card.removeEventListener('pointermove', onMove);
+        card.removeEventListener('pointerleave', onLeave);
+      });
     });
   }
 
@@ -560,56 +614,61 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
         </defs>
       </svg>
 
+      <!-- Razor-thin live scroll progress indicator -->
+      <div class="fd-scroll-prog" aria-hidden="true"><i data-scroll-prog></i></div>
+
       <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. MINIMAL CENTERED HERO -->
-          <section class="fd-hero">
-            <div class="fd-hero-inner" data-fd-hero>
-              <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
-                <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+          <!-- 1. TWO-STAGE SCROLL-PINNED HERO (exact floo.design .intro.is-pinned!) -->
+          <section class="fd-hero-pinned" data-hero-pinned>
+            <div class="fd-hero-sticky">
+              <div class="fd-hero-inner" data-fd-hero>
+                <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
+                  <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+                </div>
+
+                <div class="fd-brand-row fd-enter" style="--ed:80ms">
+                  <span class="fd-brand-name">SHASTRA 2027</span>
+                  <span class="fd-status-pill">
+                    <i class="fd-lamp" aria-hidden="true"></i>
+                    Live DB Sync
+                  </span>
+                </div>
+
+                <h1 class="fd-h1 fd-sharpen-in">
+                  <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:150ms">Mind Over Weapon</span></span>
+                  <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:240ms">24-hour hackathon</span></span>
+                </h1>
+
+                <div class="fd-hero-ctas fd-enter" style="--ed:340ms">
+                  <button type="button" class="fd-btn-dark fd-btn-orbit fd-sheen" data-open-login data-magnetic>
+                    <span class="fd-btn-inner">${icon('login', 15)} Portal Sign In</span>
+                  </button>
+                  <a href="#tracks" class="fd-btn-soft" data-magnetic>
+                    Explore tracks ${icon('arrowRight', 15)}
+                  </a>
+                </div>
+
+                <p class="fd-mono-note fd-enter" style="--ed:420ms">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
               </div>
 
-              <div class="fd-brand-row fd-enter" style="--ed:80ms">
-                <span class="fd-brand-name">SHASTRA 2027</span>
-                <span class="fd-status-pill">
-                  <i class="fd-lamp" aria-hidden="true"></i>
-                  Live DB Sync
-                </span>
+              <!-- Stage 2: Crossfades into the exact same pinned viewport on scroll -->
+              <div class="fd-hero-bio-stage" data-fd-bio-stage>
+                <p class="fd-intro-bio-text">
+                  Built for ${hlSpan('1,000+ participants')} across 24 continuous hours of building —
+                  a calm, role-scoped command platform for teams, lab coordinators, judges, and CodeZen leadership.
+                </p>
+                <nav class="fd-quick-links" aria-label="Section links">
+                  <a href="#tracks">Tracks</a>
+                  <a href="#highlights">Highlights</a>
+                  <a href="#process">Process</a>
+                  <a href="#schedule">Schedule</a>
+                  <a href="#faq">FAQ</a>
+                  <button type="button" data-open-login>Portal</button>
+                </nav>
               </div>
-
-              <h1 class="fd-h1 fd-sharpen-in">
-                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:150ms">Mind Over Weapon</span></span>
-                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:240ms">24-hour hackathon</span></span>
-              </h1>
-
-              <div class="fd-hero-ctas fd-enter" style="--ed:340ms">
-                <button type="button" class="fd-btn-dark fd-sheen" data-open-login data-magnetic>
-                  ${icon('login', 15)} Portal Sign In
-                </button>
-                <a href="#tracks" class="fd-btn-soft" data-magnetic>
-                  Explore tracks ${icon('arrowRight', 15)}
-                </a>
-              </div>
-
-              <p class="fd-mono-note fd-enter" style="--ed:420ms">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
             </div>
-
-            <div class="fd-intro-bio" data-fd-reveal>
-              <p>
-                Built for ${hlSpan('1,000+ participants')} across 24 continuous hours of building —
-                a calm, role-scoped command platform for teams, lab coordinators, judges, and CodeZen leadership.
-              </p>
-            </div>
-
-            <nav class="fd-quick-links" aria-label="Section links" data-fd-reveal>
-              <a href="#tracks">Tracks</a>
-              <a href="#highlights">Highlights</a>
-              <a href="#process">Process</a>
-              <a href="#schedule">Schedule</a>
-              <a href="#faq">FAQ</a>
-              <button type="button" data-open-login>Portal</button>
-            </nav>
           </section>
 
           <!-- 2. FEATURED 6 OFFICIAL TRACKS -->
@@ -726,6 +785,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
                   </div>
 
                   <div class="fd-step-card">
+                    <div class="fd-ruler-progress" aria-hidden="true"><i data-ruler-fill></i></div>
                     <div class="fd-step-body" data-step-body>
                       <div class="fd-step-meta-row">
                         <span class="fd-mono-tag" data-step-num>01 / 05</span>

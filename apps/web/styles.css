@@ -2510,3 +2510,175 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
   .hl__line path { stroke-dashoffset: 0 !important; transition: none !important; }
   .fd-ruler-glider, .fd-step-body { transition: none !important; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Extra Signature Polish: Pinned 2-Stage Hero Crossfade, Scroll Progress Bar,
+   Orbit Border Sheen (btn-spin), Per-Word sl-word Blur-Sharpen, Ruler Progress,
+   3D Track Card Tilt, Ambient Showcase Float & Smooth FAQ Expand
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Razor-thin live top scroll progress hairline */
+.fd-scroll-prog {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 2px;
+  z-index: 90;
+  pointer-events: none;
+  background: transparent;
+}
+.fd-scroll-prog i {
+  display: block;
+  block-size: 100%;
+  background: linear-gradient(90deg, #16161a, #4c4d61, #d99f4c);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+/* Two-Stage Scroll-Pinned Hero (exact floo.design .intro.is-pinned!) */
+.fd-hero-pinned {
+  position: relative;
+  min-block-size: 195svh;
+}
+.fd-hero-sticky {
+  position: sticky;
+  inset-block-start: 0;
+  min-block-size: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 40px 24px 86px;
+  overflow: hidden;
+}
+.fd-hero-sticky .fd-hero-inner {
+  grid-area: 1 / 1;
+  transition: none;
+  will-change: transform, opacity, filter;
+}
+.fd-hero-bio-stage {
+  grid-area: 1 / 1;
+  max-inline-size: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 34px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity, filter;
+}
+.fd-intro-bio-text {
+  font-size: clamp(22px, 3vw, 34px);
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+  color: var(--fd-ink);
+  font-weight: 400;
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .fd-hero-pinned { min-block-size: 175svh; }
+  .fd-hero-sticky { padding-inline: 18px; }
+}
+
+/* Rotating luminous border orbit (exact floo.design @keyframes btn-spin!) */
+@keyframes fd-btn-spin { to { transform: rotate(1turn); } }
+.fd-btn-orbit {
+  padding: 1.5px;
+  background: #16161a;
+  overflow: hidden;
+}
+.fd-btn-orbit::before {
+  content: '';
+  position: absolute;
+  inset: -120%;
+  background: conic-gradient(from 0deg, transparent 0 240deg, rgba(255, 255, 255, 0.72) 285deg, rgba(240, 196, 115, 0.75) 315deg, transparent 360deg);
+  animation: fd-btn-spin 3.8s linear infinite;
+  pointer-events: none;
+}
+.fd-btn-inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 43px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: radial-gradient(120% 180% at 50% 0%, #2d2d35 0%, #16161a 60%, #0e0e11 100%);
+  color: #ffffff;
+}
+
+/* Exact @keyframes sl-word staggered per-word optical blur-sharpen */
+@keyframes fd-sl-word {
+  0% { opacity: 0; -webkit-text-fill-color: transparent; text-shadow: 0 0 12px currentColor; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; -webkit-text-fill-color: transparent; text-shadow: 0 0 currentColor; transform: translate3d(0, 0, 0); }
+}
+.fd-sl-word {
+  display: inline-block;
+  animation: fd-sl-word .52s var(--ease) var(--wd, 0ms) backwards;
+}
+
+/* Live scroll progress fill along top edge of Step card (exact ideas-fill!) */
+.fd-step-card { position: relative; overflow: hidden; }
+.fd-ruler-progress {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 2.5px;
+  background: rgba(22, 22, 26, 0.06);
+}
+.fd-ruler-progress i {
+  display: block;
+  block-size: 100%;
+  background: var(--fd-ink);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+/* True 3D pointer-tilt on Track Cards */
+.fd-track-card {
+  transform: perspective(900px) rotateX(var(--trx, 0deg)) rotateY(var(--try, 0deg));
+  transition: transform .22s var(--ease), background-color .2s ease, border-color .2s ease;
+  will-change: transform;
+}
+.fd-track-card:hover {
+  transform: perspective(900px) translateY(-4px) rotateX(var(--trx, 0deg)) rotateY(var(--try, 0deg));
+}
+
+/* Subtle breathing bob on 3D showcase card in #highlights */
+@keyframes fd-float-bob {
+  0%, 100% { translate: 0 0; }
+  50%      { translate: 0 -8px; }
+}
+.fd-tilt-frame { animation: fd-float-bob 5.8s ease-in-out infinite; }
+.fd-tilt-frame:hover { animation-play-state: paused; }
+
+/* Smooth FAQ open optical reveal */
+@keyframes fd-faq-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); filter: blur(4px); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); filter: blur(0); }
+}
+.fd-faq-item[open] p {
+  animation: fd-faq-in .36s var(--ease) both;
+}
+
+/* Gooey Dock subtle spring hover micro-lift */
+.fd-dock-wrap:hover .fd-blob.is-nav {
+  transform: scaleX(1.02);
+  transition: transform .28s var(--ease);
+}
+.fd-dock-wrap .fd-blob { transition: transform .28s var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-btn-orbit::before,
+  .fd-sl-word,
+  .fd-tilt-frame,
+  .fd-faq-item[open] p {
+    animation: none !important;
+  }
+  .fd-hero-pinned { min-block-size: auto; }
+  .fd-hero-sticky { position: relative; min-block-size: auto; display: flex; flex-direction: column; gap: 48px; }
+  .fd-hero-bio-stage { opacity: 1 !important; pointer-events: auto !important; filter: none !important; transform: none !important; }
+  .fd-hero-sticky .fd-hero-inner { opacity: 1 !important; filter: none !important; transform: none !important; }
+  .fd-track-card { transform: none !important; }
+}
