@@ -4,32 +4,37 @@ import { asString } from '../validation.mjs';
 import { ADMIN_ROLES, OFFICIAL_TRACKS, WINNER_STRUCTURE, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { getConnectedCount } from '../realtime.mjs';
+import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
 
 export function registerOverviewRoutes(router) {
-  // Public event info for landing page (non-sensitive only!)
+  // Public event info for landing page (non-sensitive, 30s in-memory cached for spike protection!)
   router.get('/api/v1/public/event', async (req) => {
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     if (!eventId) return { event: null, schedule: [], stats: {} };
-    const event = db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId);
-    const schedule = db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId);
-    const announcements = db.prepare(`SELECT id, title, message, priority, created_at FROM announcements WHERE event_id = ? AND audience IN ('all', 'participants') ORDER BY created_at DESC LIMIT 6`).all(eventId);
-    const teamsCount = db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId).c;
-    const labsCount = db.prepare(`SELECT COUNT(*) AS c FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId).c;
-    const seatsTotal = db.prepare(`SELECT COALESCE(SUM(seat_capacity), 0) AS s FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId).s;
-    return {
+    const cacheKey = `public:${eventId}`;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+
+    const event = await db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId);
+    const schedule = await db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId);
+    const announcements = await db.prepare(`SELECT id, title, message, priority, created_at FROM announcements WHERE event_id = ? AND audience IN ('all', 'participants') ORDER BY created_at DESC LIMIT 6`).all(eventId);
+    const teamsCount = (await db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId)).c;
+    const labsCount = (await db.prepare(`SELECT COUNT(*) AS c FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).c;
+    const seatsTotal = (await db.prepare(`SELECT COALESCE(SUM(seat_capacity), 0) AS s FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).s;
+    return cacheSet(cacheKey, {
       event,
       schedule,
       announcements,
       tracks: OFFICIAL_TRACKS,
       winnerStructure: WINNER_STRUCTURE,
       stats: { teamsCount, labsCount, seatsTotal },
-    };
+    }, 30_000);
   });
 
   // List all event editions (multi-edition reuse via event_id boundary)
   router.get('/api/v1/events', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const events = db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
+    const events = await db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
     return { events };
   });
 
@@ -44,16 +49,17 @@ export function registerOverviewRoutes(router) {
     const startsAt = asString(req.body?.startsAt, 'Start date', { required: true });
     const endsAt = asString(req.body?.endsAt, 'End date', { required: true });
 
-    const existing = db.prepare('SELECT id FROM events WHERE code = ?').get(code);
+    const existing = await db.prepare('SELECT id FROM events WHERE code = ?').get(code);
     if (existing) throw new HttpError(409, 'Event code already exists');
 
     const id = newId();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO events (id, code, name, theme, organiser, venue, starts_at, ends_at, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?)`
     ).run(id, code, name, theme, organiser, venue, startsAt, endsAt, nowIsoUtc());
 
-    logAudit({
+    cacheInvalidatePrefix('public:');
+    await logAudit({
       eventId: id,
       actor,
       action: 'event.created',
@@ -67,17 +73,18 @@ export function registerOverviewRoutes(router) {
   // Update event settings
   router.patch('/api/v1/events/:id', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const ev = db.prepare('SELECT * FROM events WHERE id = ?').get(req.params.id);
+    const ev = await db.prepare('SELECT * FROM events WHERE id = ?').get(req.params.id);
     if (!ev) throw new HttpError(404, 'Event not found');
     const name = asString(req.body?.name, 'Event name', { max: 120 }) || ev.name;
     const theme = asString(req.body?.theme, 'Theme', { max: 160 }) || ev.theme;
     const venue = asString(req.body?.venue, 'Venue', { max: 160 }) || ev.venue;
     const status = asString(req.body?.status, 'Status', { max: 30 }) || ev.status;
 
-    db.prepare('UPDATE events SET name = ?, theme = ?, venue = ?, status = ? WHERE id = ?').run(
+    await db.prepare('UPDATE events SET name = ?, theme = ?, venue = ?, status = ? WHERE id = ?').run(
       name, theme, venue, status, ev.id
     );
-    logAudit({
+    cacheInvalidatePrefix('public:');
+    await logAudit({
       eventId: ev.id,
       actor,
       action: 'event.updated',
@@ -91,11 +98,11 @@ export function registerOverviewRoutes(router) {
   // Command Centre live DB-backed overview metrics (Admin & Leadership)
   router.get('/api/v1/overview', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     if (!eventId) throw new HttpError(404, 'No active event');
 
-    const event = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
-    const pStats = db.prepare(`
+    const event = await db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
+    const pStats = await db.prepare(`
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) AS verified,
@@ -105,16 +112,16 @@ export function registerOverviewRoutes(router) {
       FROM participants WHERE event_id = ?
     `).get(eventId);
 
-    const tStats = db.prepare(`
+    const tStats = await db.prepare(`
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN submission_status = 'submitted' THEN 1 ELSE 0 END) AS submitted
       FROM teams WHERE event_id = ?
     `).get(eventId);
 
-    const allocatedTeams = db.prepare(`SELECT COUNT(*) AS c FROM lab_allocations WHERE event_id = ? AND is_active = 1`).get(eventId).c;
+    const allocatedTeams = (await db.prepare(`SELECT COUNT(*) AS c FROM lab_allocations WHERE event_id = ? AND is_active = 1`).get(eventId)).c;
 
-    const labStats = db.prepare(`
+    const labStats = await db.prepare(`
       SELECT
         COUNT(*) AS total_labs,
         COALESCE(SUM(seat_capacity), 0) AS total_seats,
@@ -122,7 +129,7 @@ export function registerOverviewRoutes(router) {
       FROM labs WHERE event_id = ? AND status = 'active'
     `).get(eventId, eventId);
 
-    const coordStats = db.prepare(`
+    const coordStats = await db.prepare(`
       SELECT
         COUNT(*) AS total_assignments,
         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_shifts,
@@ -130,7 +137,7 @@ export function registerOverviewRoutes(router) {
       FROM coordinator_lab_assignments WHERE event_id = ? AND status != 'cancelled'
     `).get(eventId);
 
-    const evalStats = db.prepare(`
+    const evalStats = await db.prepare(`
       SELECT
         (SELECT COUNT(*) FROM judge_team_assignments WHERE event_id = ?) AS assigned_pairs,
         (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'submitted') AS submitted_evals,
@@ -138,7 +145,7 @@ export function registerOverviewRoutes(router) {
         (SELECT COUNT(*) FROM judges WHERE event_id = ?) AS total_judges
     `).get(eventId, eventId, eventId, eventId);
 
-    const incStats = db.prepare(`
+    const incStats = await db.prepare(`
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN status IN ('open', 'investigating', 'escalated') THEN 1 ELSE 0 END) AS active,
@@ -146,7 +153,7 @@ export function registerOverviewRoutes(router) {
       FROM incidents WHERE event_id = ?
     `).get(eventId);
 
-    const volStats = db.prepare(`
+    const volStats = await db.prepare(`
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN attendance_status = 'present' THEN 1 ELSE 0 END) AS present
@@ -154,7 +161,7 @@ export function registerOverviewRoutes(router) {
     `).get(eventId);
 
     // Lab occupancy breakdown (live derived from participants + active team allocations)
-    const labs = db.prepare(`
+    const labs = await db.prepare(`
       SELECT l.id, l.code, l.name, l.building, l.floor, l.seat_capacity, l.status,
         COALESCE((SELECT SUM(la.seats_used) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS allocated_seats,
         COALESCE((SELECT COUNT(*) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS teams_count,
@@ -176,7 +183,7 @@ export function registerOverviewRoutes(router) {
     `).all(eventId);
 
     // Recent movement logs
-    const recentMovements = db.prepare(`
+    const recentMovements = await db.prepare(`
       SELECT m.*, p.full_name AS participant_name, p.registration_code, t.name AS team_name, l.code AS lab_code
       FROM movement_logs m
       JOIN participants p ON p.id = m.participant_id
@@ -188,7 +195,7 @@ export function registerOverviewRoutes(router) {
 
     // Flagged long-duration OUT (> 45 mins)
     const longOutThreshold = new Date(Date.now() - 45 * 60 * 1000).toISOString();
-    const longOutAlerts = db.prepare(`
+    const longOutAlerts = await db.prepare(`
       SELECT p.id, p.full_name, p.registration_code, p.last_movement_at, t.name AS team_name, l.code AS lab_code
       FROM participants p
       JOIN team_members tm ON tm.participant_id = p.id AND tm.is_active = 1
@@ -199,7 +206,7 @@ export function registerOverviewRoutes(router) {
       ORDER BY p.last_movement_at ASC LIMIT 20
     `).all(eventId, longOutThreshold);
 
-    const recentAudit = db.prepare(`
+    const recentAudit = await db.prepare(`
       SELECT id, actor_name, actor_role, action, entity_type, reason, recorded_at
       FROM audit_logs WHERE event_id = ? ORDER BY recorded_at DESC LIMIT 10
     `).all(eventId);

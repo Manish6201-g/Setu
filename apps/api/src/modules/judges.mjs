@@ -12,12 +12,12 @@ import { ADMIN_ROLES, OFFICIAL_TRACKS, WINNER_STRUCTURE, nowIsoUtc } from '../co
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
 
-function getActiveRubric(eventId) {
-  const rubric = db
+async function getActiveRubric(eventId) {
+  const rubric = await db
     .prepare('SELECT * FROM rubric_versions WHERE event_id = ? AND is_active = 1 ORDER BY version DESC LIMIT 1')
     .get(eventId);
   if (!rubric) return null;
-  const criteria = db
+  const criteria = await db
     .prepare('SELECT * FROM evaluation_criteria WHERE rubric_version_id = ? ORDER BY sort_order ASC')
     .all(rubric.id);
   return { ...rubric, criteria };
@@ -27,19 +27,19 @@ export function registerJudgeRoutes(router) {
   // Active rubric + version history
   router.get('/api/v1/rubrics', async (req) => {
     requireAuth(req);
-    const eventId = getEventIdFromReq(req);
-    const versions = db.prepare('SELECT * FROM rubric_versions WHERE event_id = ? ORDER BY version DESC').all(eventId);
+    const eventId = await getEventIdFromReq(req);
+    const versions = await db.prepare('SELECT * FROM rubric_versions WHERE event_id = ? ORDER BY version DESC').all(eventId);
     const critStmt = db.prepare('SELECT * FROM evaluation_criteria WHERE rubric_version_id = ? ORDER BY sort_order ASC');
     return {
-      active: getActiveRubric(eventId),
-      versions: versions.map((v) => ({ ...v, criteria: critStmt.all(v.id) })),
+      active: await getActiveRubric(eventId),
+      versions: await Promise.all(versions.map(async (v) => ({ ...v, criteria: await critStmt.all(v.id) }))),
     };
   });
 
   // Admin: create new versioned rubric (preserves old versions for existing evaluations!)
   router.post('/api/v1/rubrics', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const title = asString(req.body?.title, 'Rubric title', { required: true, max: 120 });
     const rawCriteria = Array.isArray(req.body?.criteria) ? req.body.criteria : [];
     if (rawCriteria.length < 1) throw new HttpError(400, 'At least one criterion is required');
@@ -51,22 +51,23 @@ export function registerJudgeRoutes(router) {
     }));
     const totalMarks = criteria.reduce((acc, c) => acc + c.maxMarks, 0);
 
-    const created = runTx(() => {
-      const latest = db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM rubric_versions WHERE event_id = ?').get(eventId).v;
+    const created = await runTx(async () => {
+      const latest = (await db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM rubric_versions WHERE event_id = ?').get(eventId)).v;
       const version = latest + 1;
       const rubricId = newId();
-      db.prepare('UPDATE rubric_versions SET is_active = 0 WHERE event_id = ?').run(eventId);
-      db.prepare(
+      await db.prepare('UPDATE rubric_versions SET is_active = 0 WHERE event_id = ?').run(eventId);
+      await db.prepare(
         `INSERT INTO rubric_versions (id, event_id, version, title, total_marks, is_active, created_at)
          VALUES (?, ?, ?, ?, ?, 1, ?)`
       ).run(rubricId, eventId, version, title, totalMarks, nowIsoUtc());
-      criteria.forEach((c, idx) => {
-        db.prepare(
+      for (let idx = 0; idx < criteria.length; idx++) {
+        const c = criteria[idx];
+        await db.prepare(
           `INSERT INTO evaluation_criteria (id, rubric_version_id, name, description, max_marks, sort_order)
            VALUES (?, ?, ?, ?, ?, ?)`
         ).run(newId(), rubricId, c.name, c.description, c.maxMarks, idx + 1);
-      });
-      logAudit({
+      }
+      await logAudit({
         eventId,
         actor,
         action: 'rubric.version_created',
@@ -83,8 +84,8 @@ export function registerJudgeRoutes(router) {
   // Admin: list judges with assignment & completion stats
   router.get('/api/v1/judges', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const judges = db.prepare(`
+    const eventId = await getEventIdFromReq(req);
+    const judges = await db.prepare(`
       SELECT j.*, u.full_name, u.email, u.phone, u.is_active,
         (SELECT COUNT(*) FROM judge_team_assignments jta WHERE jta.judge_id = j.id) AS assigned_teams_count,
         (SELECT COUNT(*) FROM evaluations e WHERE e.judge_id = j.id AND e.status = 'submitted') AS submitted_count,
@@ -107,32 +108,32 @@ export function registerJudgeRoutes(router) {
     `);
 
     return {
-      judges: judges.map((j) => ({
+      judges: await Promise.all(judges.map(async (j) => ({
         ...j,
-        labAssignments: labStmt.all(j.id),
-        teamAssignments: teamStmt.all(j.id),
-      })),
+        labAssignments: await labStmt.all(j.id),
+        teamAssignments: await teamStmt.all(j.id),
+      }))),
     };
   });
 
   // Admin: assign judge to a lab and/or specific team(s)
   router.post('/api/v1/judge-assignments', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const judgeId = asString(req.body?.judgeId, 'Judge', { required: true });
     const labId = asString(req.body?.labId, 'Lab', { max: 80 });
     const teamId = asString(req.body?.teamId, 'Team', { max: 80 });
     const roundName = asString(req.body?.roundName, 'Round name', { max: 80 }) || 'Final Evaluation';
 
-    const judge = db.prepare('SELECT j.*, u.full_name, u.id AS user_id FROM judges j JOIN users u ON u.id = j.user_id WHERE j.id = ? AND j.event_id = ?').get(judgeId, eventId);
+    const judge = await db.prepare('SELECT j.*, u.full_name, u.id AS user_id FROM judges j JOIN users u ON u.id = j.user_id WHERE j.id = ? AND j.event_id = ?').get(judgeId, eventId);
     if (!judge) throw new HttpError(404, 'Judge not found');
 
-    const created = runTx(() => {
+    const created = await runTx(async () => {
       let labAssignId = null;
       let teamAssignId = null;
 
       if (labId) {
-        const lab = db.prepare('SELECT * FROM labs WHERE id = ? AND event_id = ?').get(labId, eventId);
+        const lab = await db.prepare('SELECT * FROM labs WHERE id = ? AND event_id = ?').get(labId, eventId);
         if (!lab) throw new HttpError(404, 'Lab not found');
         const venue = `${lab.building}, ${lab.floor} (${lab.code})`;
         const dutyDate = asString(req.body?.dutyDate, 'Duty date', { max: 40 }) || 'Event Day 2';
@@ -140,19 +141,19 @@ export function registerJudgeRoutes(router) {
         const startTime = asString(req.body?.startTime, 'Start time', { max: 60 }) || '2027-02-21T04:00:00.000Z';
         const endTime = asString(req.body?.endTime, 'End time', { max: 60 }) || '2027-02-21T08:00:00.000Z';
         labAssignId = newId();
-        db.prepare(
+        await db.prepare(
           `INSERT INTO judge_lab_assignments (id, event_id, judge_id, lab_id, venue, duty_date, reporting_time, start_time, end_time, round_name)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(labAssignId, eventId, judge.id, lab.id, venue, dutyDate, reportingTime, startTime, endTime, roundName);
       }
 
       if (teamId) {
-        const team = db.prepare('SELECT * FROM teams WHERE id = ? AND event_id = ?').get(teamId, eventId);
+        const team = await db.prepare('SELECT * FROM teams WHERE id = ? AND event_id = ?').get(teamId, eventId);
         if (!team) throw new HttpError(404, 'Team not found');
-        const dup = db.prepare('SELECT id FROM judge_team_assignments WHERE judge_id = ? AND team_id = ? AND round_name = ?').get(judge.id, team.id, roundName);
+        const dup = await db.prepare('SELECT id FROM judge_team_assignments WHERE judge_id = ? AND team_id = ? AND round_name = ?').get(judge.id, team.id, roundName);
         if (dup) throw new HttpError(409, `${judge.full_name} is already assigned to team ${team.name} for ${roundName}`);
         teamAssignId = newId();
-        db.prepare(
+        await db.prepare(
           `INSERT INTO judge_team_assignments (id, event_id, judge_id, team_id, round_name, assigned_at)
            VALUES (?, ?, ?, ?, ?, ?)`
         ).run(teamAssignId, eventId, judge.id, team.id, roundName, nowIsoUtc());
@@ -162,7 +163,7 @@ export function registerJudgeRoutes(router) {
         throw new HttpError(400, 'Specify a labId or teamId to assign');
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'judge.assigned',
@@ -187,16 +188,16 @@ export function registerJudgeRoutes(router) {
     if (user.role !== 'judge' && !isAdmin(user)) {
       throw new HttpError(403, 'Judge access required');
     }
-    const eventId = getEventIdFromReq(req);
-    let judge = db.prepare('SELECT j.*, u.full_name, u.email FROM judges j JOIN users u ON u.id = j.user_id WHERE j.event_id = ? AND j.user_id = ?').get(eventId, user.id);
+    const eventId = await getEventIdFromReq(req);
+    let judge = await db.prepare('SELECT j.*, u.full_name, u.email FROM judges j JOIN users u ON u.id = j.user_id WHERE j.event_id = ? AND j.user_id = ?').get(eventId, user.id);
     if (!judge && isAdmin(user)) {
-      judge = db.prepare('SELECT j.*, u.full_name, u.email FROM judges j JOIN users u ON u.id = j.user_id WHERE j.event_id = ? LIMIT 1').get(eventId);
+      judge = await db.prepare('SELECT j.*, u.full_name, u.email FROM judges j JOIN users u ON u.id = j.user_id WHERE j.event_id = ? LIMIT 1').get(eventId);
     }
     if (!judge) {
-      return { judge: null, rubric: getActiveRubric(eventId), labAssignments: [], teams: [], notifications: [] };
+      return { judge: null, rubric: await getActiveRubric(eventId), labAssignments: [], teams: [], notifications: [] };
     }
 
-    const labAssignments = db.prepare(`
+    const labAssignments = await db.prepare(`
       SELECT jla.*, l.code AS lab_code, l.name AS lab_name
       FROM judge_lab_assignments jla
       JOIN labs l ON l.id = jla.lab_id
@@ -204,8 +205,7 @@ export function registerJudgeRoutes(router) {
       ORDER BY jla.start_time ASC
     `).all(eventId, judge.id);
 
-    // Strictly ONLY teams explicitly assigned via judge_team_assignments
-    const assignedTeams = db.prepare(`
+    const assignedTeams = await db.prepare(`
       SELECT t.id, t.team_code, t.name, t.track, t.project_title, t.problem_statement,
         t.abstract_text, t.tech_stack, t.repo_url, t.demo_url, t.slides_url, t.submission_status,
         jta.round_name, jta.assigned_at,
@@ -227,13 +227,13 @@ export function registerJudgeRoutes(router) {
       WHERE tm.team_id = ? AND tm.is_active = 1
     `);
 
-    const teams = assignedTeams.map((t) => ({
+    const teams = await Promise.all(assignedTeams.map(async (t) => ({
       ...t,
-      members: memberStmt.all(t.id),
-      scores: t.evaluation_id ? scoreStmt.all(t.evaluation_id) : [],
-    }));
+      members: await memberStmt.all(t.id),
+      scores: t.evaluation_id ? await scoreStmt.all(t.evaluation_id) : [],
+    })));
 
-    const notifications = db.prepare(
+    const notifications = await db.prepare(
       `SELECT * FROM announcements WHERE event_id = ? AND audience IN ('all', 'judges') ORDER BY created_at DESC LIMIT 10`
     ).all(eventId);
 
@@ -246,7 +246,7 @@ export function registerJudgeRoutes(router) {
 
     return {
       judge,
-      rubric: getActiveRubric(eventId),
+      rubric: await getActiveRubric(eventId),
       labAssignments,
       teams,
       stats,
@@ -260,8 +260,8 @@ export function registerJudgeRoutes(router) {
     if (actor.role !== 'judge') {
       throw new HttpError(403, 'Only assigned judges can submit evaluations');
     }
-    const eventId = getEventIdFromReq(req);
-    const scope = getJudgeScope(actor.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const scope = await getJudgeScope(actor.id, eventId);
     if (!scope) throw new HttpError(403, 'No judge profile found');
 
     const teamId = asString(req.body?.teamId, 'Team ID', { required: true });
@@ -270,17 +270,16 @@ export function registerJudgeRoutes(router) {
     const submitFinal = Boolean(req.body?.submit);
     const scoreItems = Array.isArray(req.body?.scores) ? req.body.scores : [];
 
-    // Strict backend team-level assignment check!
     if (!scope.teamIds.has(teamId)) {
       throw new HttpError(403, 'Access denied: This team is not assigned to you for evaluation.');
     }
 
-    const rubric = getActiveRubric(eventId);
+    const rubric = await getActiveRubric(eventId);
     if (!rubric) throw new HttpError(400, 'No active rubric configured');
     const critMap = new Map(rubric.criteria.map((c) => [c.id, c]));
 
-    const result = runTx(() => {
-      const existing = db.prepare(
+    const result = await runTx(async () => {
+      const existing = await db.prepare(
         'SELECT * FROM evaluations WHERE judge_id = ? AND team_id = ? AND round_name = ?'
       ).get(scope.judge.id, teamId, roundName);
 
@@ -288,7 +287,6 @@ export function registerJudgeRoutes(router) {
         throw new HttpError(409, 'This evaluation is already submitted and LOCKED. Authorised admin correction is required to alter marks.');
       }
 
-      // Validate EVERY criterion score against its max mark!
       let totalScore = 0;
       const validatedScores = [];
       for (const item of scoreItems) {
@@ -309,15 +307,15 @@ export function registerJudgeRoutes(router) {
       const isLocked = submitFinal ? 1 : 0;
 
       if (existing) {
-        db.prepare(
+        await db.prepare(
           `UPDATE evaluations
            SET status = ?, total_score = ?, overall_feedback = ?, is_locked = ?,
                submitted_at = CASE WHEN ? = 1 THEN ? ELSE submitted_at END, updated_at = ?
            WHERE id = ?`
         ).run(status, totalScore, overallFeedback, isLocked, isLocked, ts, ts, evalId);
-        db.prepare('DELETE FROM evaluation_scores WHERE evaluation_id = ?').run(evalId);
+        await db.prepare('DELETE FROM evaluation_scores WHERE evaluation_id = ?').run(evalId);
       } else {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO evaluations
             (id, event_id, judge_id, team_id, rubric_version_id, round_name, status, total_score, overall_feedback, is_locked, submitted_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -325,13 +323,13 @@ export function registerJudgeRoutes(router) {
       }
 
       for (const sc of validatedScores) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO evaluation_scores (id, evaluation_id, criterion_id, marks, comment)
            VALUES (?, ?, ?, ?, ?)`
         ).run(newId(), evalId, sc.criterionId, sc.marks, sc.comment);
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: submitFinal ? 'evaluation.submitted' : 'evaluation.draft_saved',
@@ -355,8 +353,8 @@ export function registerJudgeRoutes(router) {
   // Admin: view all evaluations, aggregated leaderboard (weighted/average), and correction history
   router.get('/api/v1/evaluations', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const evals = db.prepare(`
+    const eventId = await getEventIdFromReq(req);
+    const evals = await db.prepare(`
       SELECT e.*, t.team_code, t.name AS team_name, t.track, t.project_title,
         j.judge_code, j.weight AS judge_weight, u.full_name AS judge_name,
         rv.version AS rubric_version, rv.total_marks AS max_total
@@ -377,7 +375,7 @@ export function registerJudgeRoutes(router) {
       ORDER BY ec.sort_order ASC
     `);
 
-    const enriched = evals.map((e) => ({ ...e, scores: scoreStmt.all(e.id) }));
+    const enriched = await Promise.all(evals.map(async (e) => ({ ...e, scores: await scoreStmt.all(e.id) })));
 
     // Aggregated team results (average & weighted average across submitted evaluations)
     const teamAgg = new Map();
@@ -439,7 +437,7 @@ export function registerJudgeRoutes(router) {
       isTrackWinner: trackWinnerIds.has(row.teamId),
     }));
 
-    const corrections = db.prepare(`
+    const corrections = await db.prepare(`
       SELECT ec.*, t.team_code, t.name AS team_name, u.full_name AS judge_name
       FROM evaluation_corrections ec
       JOIN evaluations e ON e.id = ec.evaluation_id
@@ -464,17 +462,17 @@ export function registerJudgeRoutes(router) {
   // Admin: authorised correction of a LOCKED evaluation (preserves original values + reason + approver!)
   router.post('/api/v1/evaluations/:id/correct', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const evalRow = db.prepare('SELECT * FROM evaluations WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const evalRow = await db.prepare('SELECT * FROM evaluations WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!evalRow) throw new HttpError(404, 'Evaluation not found');
 
     const reason = asString(req.body?.reason, 'Approval reason', { required: true, min: 5, max: 500 });
     const scoreItems = Array.isArray(req.body?.scores) ? req.body.scores : [];
-    const criteria = db.prepare('SELECT * FROM evaluation_criteria WHERE rubric_version_id = ?').all(evalRow.rubric_version_id);
+    const criteria = await db.prepare('SELECT * FROM evaluation_criteria WHERE rubric_version_id = ?').all(evalRow.rubric_version_id);
     const critMap = new Map(criteria.map((c) => [c.id, c]));
 
-    const result = runTx(() => {
-      const originalScores = db.prepare('SELECT criterion_id, marks, comment FROM evaluation_scores WHERE evaluation_id = ?').all(evalRow.id);
+    const result = await runTx(async () => {
+      const originalScores = await db.prepare('SELECT criterion_id, marks, comment FROM evaluation_scores WHERE evaluation_id = ?').all(evalRow.id);
       let newTotal = 0;
       const newScores = [];
       for (const item of scoreItems) {
@@ -487,7 +485,7 @@ export function registerJudgeRoutes(router) {
       if (newScores.length === 0) throw new HttpError(400, 'Provide updated criterion scores');
 
       const ts = nowIsoUtc();
-      db.prepare(
+      await db.prepare(
         `INSERT INTO evaluation_corrections
           (id, evaluation_id, original_scores_json, new_scores_json, original_total, new_total, reason, approver_id, approver_name, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -496,15 +494,15 @@ export function registerJudgeRoutes(router) {
         evalRow.total_score, newTotal, reason, actor.id, actor.fullName, ts
       );
 
-      db.prepare('DELETE FROM evaluation_scores WHERE evaluation_id = ?').run(evalRow.id);
+      await db.prepare('DELETE FROM evaluation_scores WHERE evaluation_id = ?').run(evalRow.id);
       for (const ns of newScores) {
-        db.prepare('INSERT INTO evaluation_scores (id, evaluation_id, criterion_id, marks, comment) VALUES (?, ?, ?, ?, ?)').run(
+        await db.prepare('INSERT INTO evaluation_scores (id, evaluation_id, criterion_id, marks, comment) VALUES (?, ?, ?, ?, ?)').run(
           newId(), evalRow.id, ns.criterion_id, ns.marks, ns.comment
         );
       }
-      db.prepare('UPDATE evaluations SET total_score = ?, updated_at = ? WHERE id = ?').run(newTotal, ts, evalRow.id);
+      await db.prepare('UPDATE evaluations SET total_score = ?, updated_at = ? WHERE id = ?').run(newTotal, ts, evalRow.id);
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'evaluation.corrected',

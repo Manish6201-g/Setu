@@ -2,7 +2,7 @@ import { db } from './db.mjs';
 import { newId } from './security.mjs';
 import { nowIsoUtc } from './config.mjs';
 
-export function logAudit({
+export async function logAudit({
   eventId = null,
   actor = null,
   action,
@@ -12,7 +12,7 @@ export function logAudit({
   after = null,
   reason = null,
 }) {
-  db.prepare(
+  await db.prepare(
     `INSERT INTO audit_logs
       (id, event_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, before_json, after_json, reason, recorded_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`

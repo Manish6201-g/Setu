@@ -20,7 +20,7 @@ export function registerCoordinatorRoutes(router) {
   // Admin: list all coordinator accounts
   router.get('/api/v1/coordinators', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const users = db
+    const users = await db
       .prepare(`SELECT id, full_name, email, phone, is_active FROM users WHERE role_code = 'lab_coordinator' ORDER BY full_name ASC`)
       .all();
     return { coordinators: users };
@@ -29,9 +29,9 @@ export function registerCoordinatorRoutes(router) {
   // Admin: list coordinator lab assignments (with live lab occupancy)
   router.get('/api/v1/coordinator-assignments', async (req) => {
     const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     if (isAdmin(user)) {
-      const rows = db.prepare(`
+      const rows = await db.prepare(`
         SELECT ca.*, u.full_name AS coordinator_name, u.email AS coordinator_email,
           l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.seat_capacity
         FROM coordinator_lab_assignments ca
@@ -43,7 +43,7 @@ export function registerCoordinatorRoutes(router) {
       return { assignments: rows };
     }
     if (user.role === 'lab_coordinator') {
-      return { assignments: getCoordinatorAssignments(user.id, eventId) };
+      return { assignments: await getCoordinatorAssignments(user.id, eventId) };
     }
     throw new HttpError(403, 'Access denied');
   });
@@ -51,7 +51,7 @@ export function registerCoordinatorRoutes(router) {
   // Admin: create coordinator lab assignment (detects overlapping shifts!)
   router.post('/api/v1/coordinator-assignments', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const coordinatorId = asString(req.body?.coordinatorId, 'Coordinator', { required: true });
     const labId = asString(req.body?.labId, 'Lab', { required: true });
     const dutyDate = asString(req.body?.dutyDate, 'Duty date', { required: true, max: 40 });
@@ -65,13 +65,12 @@ export function registerCoordinatorRoutes(router) {
       throw new HttpError(400, 'End time must be after start time');
     }
 
-    const coord = db.prepare(`SELECT * FROM users WHERE id = ? AND role_code = 'lab_coordinator'`).get(coordinatorId);
+    const coord = await db.prepare(`SELECT * FROM users WHERE id = ? AND role_code = 'lab_coordinator'`).get(coordinatorId);
     if (!coord) throw new HttpError(404, 'Coordinator account not found');
-    const lab = db.prepare('SELECT * FROM labs WHERE id = ? AND event_id = ?').get(labId, eventId);
+    const lab = await db.prepare('SELECT * FROM labs WHERE id = ? AND event_id = ?').get(labId, eventId);
     if (!lab) throw new HttpError(404, 'Lab not found');
 
-    // Conflict warning check for overlapping shifts for this coordinator
-    const existing = db.prepare(
+    const existing = await db.prepare(
       `SELECT * FROM coordinator_lab_assignments WHERE event_id = ? AND coordinator_id = ? AND status != 'cancelled'`
     ).all(eventId, coordinatorId);
     const conflict = existing.find((e) => hasOverlap(e.start_time, e.end_time, startTime, endTime));
@@ -82,19 +81,19 @@ export function registerCoordinatorRoutes(router) {
       );
     }
 
-    const count = db.prepare('SELECT COUNT(*) AS c FROM coordinator_lab_assignments WHERE event_id = ?').get(eventId).c;
+    const count = (await db.prepare('SELECT COUNT(*) AS c FROM coordinator_lab_assignments WHERE event_id = ?').get(eventId)).c;
     const coordCode = `CZ-CO-${String(count + 1).padStart(3, '0')}`;
     const id = newId();
     const venue = `${lab.building}, ${lab.floor} (${lab.code})`;
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO coordinator_lab_assignments
         (id, event_id, coordinator_id, coordinator_code, lab_id, venue, duty_date, shift_label, reporting_time, start_time, end_time, status, is_extended, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
     ).run(id, eventId, coordinatorId, coordCode, labId, venue, dutyDate, shiftLabel, reportingTime, startTime, endTime, status, nowIsoUtc());
 
-    refreshCoordinatorScope(coordinatorId, eventId);
-    logAudit({
+    await refreshCoordinatorScope(coordinatorId, eventId);
+    await logAudit({
       eventId,
       actor,
       action: 'coordinator.lab_assigned',
@@ -114,16 +113,16 @@ export function registerCoordinatorRoutes(router) {
   // Admin: update assignment status (activate, extend, cancel)
   router.patch('/api/v1/coordinator-assignments/:id', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const row = db.prepare('SELECT * FROM coordinator_lab_assignments WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const row = await db.prepare('SELECT * FROM coordinator_lab_assignments WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!row) throw new HttpError(404, 'Assignment not found');
 
     const status = req.body?.status ? asEnum(req.body.status, 'Status', ['active', 'upcoming', 'completed', 'cancelled']) : row.status;
     const isExtended = req.body?.isExtended != null ? (req.body.isExtended ? 1 : 0) : row.is_extended;
-    db.prepare('UPDATE coordinator_lab_assignments SET status = ?, is_extended = ? WHERE id = ?').run(status, isExtended, row.id);
-    refreshCoordinatorScope(row.coordinator_id, eventId);
+    await db.prepare('UPDATE coordinator_lab_assignments SET status = ?, is_extended = ? WHERE id = ?').run(status, isExtended, row.id);
+    await refreshCoordinatorScope(row.coordinator_id, eventId);
 
-    logAudit({
+    await logAudit({
       eventId,
       actor,
       action: 'coordinator.assignment_updated',
@@ -141,10 +140,10 @@ export function registerCoordinatorRoutes(router) {
     if (user.role !== 'lab_coordinator' && !isAdmin(user)) {
       throw new HttpError(403, 'Coordinator access required');
     }
-    const eventId = getEventIdFromReq(req);
-    let assignments = getCoordinatorAssignments(user.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    let assignments = await getCoordinatorAssignments(user.id, eventId);
     if (assignments.length === 0 && isAdmin(user)) {
-      assignments = db.prepare(`
+      assignments = await db.prepare(`
         SELECT ca.*, l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.seat_capacity
         FROM coordinator_lab_assignments ca
         JOIN labs l ON l.id = ca.lab_id
@@ -166,7 +165,7 @@ export function registerCoordinatorRoutes(router) {
     const labId = activeAssignment.lab_id;
 
     // Fetch ONLY participants whose team has an active allocation in THIS assigned lab
-    const participants = db.prepare(`
+    const participants = await db.prepare(`
       SELECT p.id, p.registration_code, p.full_name, p.college, p.verified, p.checked_in,
         p.movement_state, p.last_movement_at, p.qr_token,
         t.id AS team_id, t.team_code, t.name AS team_name, tm.is_leader
@@ -195,7 +194,7 @@ export function registerCoordinatorRoutes(router) {
     const outCount = participants.filter((p) => p.movement_state === 'OUT').length;
     const checkedInCount = participants.filter((p) => p.checked_in).length;
 
-    const history = db.prepare(`
+    const history = await db.prepare(`
       SELECT m.*, p.full_name AS participant_name, p.registration_code, t.name AS team_name, l.code AS lab_code
       FROM movement_logs m
       JOIN participants p ON p.id = m.participant_id
@@ -205,7 +204,7 @@ export function registerCoordinatorRoutes(router) {
       ORDER BY m.recorded_at DESC LIMIT 80
     `).all(eventId, labId);
 
-    const notifications = db.prepare(
+    const notifications = await db.prepare(
       `SELECT * FROM announcements WHERE event_id = ? AND audience IN ('all', 'coordinators') ORDER BY created_at DESC LIMIT 10`
     ).all(eventId);
 
@@ -232,7 +231,7 @@ export function registerCoordinatorRoutes(router) {
     if (actor.role !== 'lab_coordinator' && !isAdmin(actor)) {
       throw new HttpError(403, 'Only authorised Lab Coordinators or Event Admins can record lab movement');
     }
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const lookup = asString(req.body?.participantId || req.body?.code || req.body?.qrToken, 'Participant ID or QR code', { required: true });
     const direction = asEnum(req.body?.direction, 'Direction', ['IN', 'OUT']);
     const reason = direction === 'OUT'
@@ -241,8 +240,8 @@ export function registerCoordinatorRoutes(router) {
     const remarks = asString(req.body?.remarks, 'Remarks', { max: 300 });
     const assignmentId = asString(req.body?.assignmentId, 'Assignment ID', { max: 80 });
 
-    const result = runTx(() => {
-      const p = db
+    const result = await runTx(async () => {
+      const p = await db
         .prepare(
           `SELECT * FROM participants
            WHERE event_id = ? AND (id = ? OR LOWER(registration_code) = LOWER(?) OR qr_token = ?)`
@@ -254,7 +253,7 @@ export function registerCoordinatorRoutes(router) {
         throw new HttpError(409, `${p.full_name} has not checked in yet. Movement is only allowed for checked-in participants.`);
       }
 
-      const teamAlloc = db.prepare(`
+      const teamAlloc = await db.prepare(`
         SELECT t.id AS team_id, t.team_code, t.name AS team_name, la.lab_id, l.code AS lab_code, l.name AS lab_name
         FROM team_members tm
         JOIN teams t ON t.id = tm.team_id
@@ -267,10 +266,9 @@ export function registerCoordinatorRoutes(router) {
         throw new HttpError(409, `${p.full_name}'s team does not have an active lab allocation.`);
       }
 
-      // Strictly enforce coordinator lab & active shift scope on backend!
       let activeAssign = null;
       if (actor.role === 'lab_coordinator') {
-        activeAssign = db.prepare(`
+        activeAssign = await db.prepare(`
           SELECT * FROM coordinator_lab_assignments
           WHERE event_id = ? AND coordinator_id = ? AND lab_id = ?
             AND (status = 'active' OR is_extended = 1)
@@ -283,10 +281,9 @@ export function registerCoordinatorRoutes(router) {
           );
         }
       } else if (assignmentId) {
-        activeAssign = db.prepare('SELECT * FROM coordinator_lab_assignments WHERE id = ?').get(assignmentId) || null;
+        activeAssign = (await db.prepare('SELECT * FROM coordinator_lab_assignments WHERE id = ?').get(assignmentId)) || null;
       }
 
-      // Strict state transition rule: OUT only when IN; IN only when OUT
       if (direction === 'OUT' && p.movement_state !== 'IN') {
         throw new HttpError(409, `Invalid transition: ${p.full_name} is already marked OUT of ${teamAlloc.lab_code}.`);
       }
@@ -296,15 +293,15 @@ export function registerCoordinatorRoutes(router) {
 
       const ts = nowIsoUtc();
       const logId = newId();
-      db.prepare('UPDATE participants SET movement_state = ?, last_movement_at = ? WHERE id = ?').run(direction, ts, p.id);
+      await db.prepare('UPDATE participants SET movement_state = ?, last_movement_at = ? WHERE id = ?').run(direction, ts, p.id);
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO movement_logs
           (id, event_id, participant_id, team_id, lab_id, coordinator_assignment_id, actor_id, actor_name, direction, reason, remarks, is_correction, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
       ).run(logId, eventId, p.id, teamAlloc.team_id, teamAlloc.lab_id, activeAssign?.id || null, actor.id, actor.fullName, direction, reason, remarks, ts);
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: direction === 'OUT' ? 'participant.marked_out' : 'participant.marked_in',
@@ -341,7 +338,7 @@ export function registerCoordinatorRoutes(router) {
   // List movement logs (Admin: all labs; Coordinator: strictly assigned labs only!)
   router.get('/api/v1/movements', async (req) => {
     const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const labId = req.query?.labId || '';
     const direction = req.query?.direction || '';
 
@@ -358,14 +355,14 @@ export function registerCoordinatorRoutes(router) {
       if (labId) { sql += ' AND m.lab_id = ?'; params.push(labId); }
       if (direction) { sql += ' AND m.direction = ?'; params.push(direction); }
       sql += ' ORDER BY m.recorded_at DESC LIMIT 300';
-      return { movements: db.prepare(sql).all(...params) };
+      return { movements: await db.prepare(sql).all(...params) };
     }
 
     if (user.role === 'lab_coordinator') {
-      const assignedLabIds = getCoordinatorAssignments(user.id, eventId).map((a) => a.lab_id);
+      const assignedLabIds = (await getCoordinatorAssignments(user.id, eventId)).map((a) => a.lab_id);
       if (assignedLabIds.length === 0) return { movements: [] };
       const placeholders = assignedLabIds.map(() => '?').join(',');
-      const rows = db.prepare(`
+      const rows = await db.prepare(`
         SELECT m.*, p.full_name AS participant_name, p.registration_code, t.team_code, t.name AS team_name, l.code AS lab_code
         FROM movement_logs m
         JOIN participants p ON p.id = m.participant_id
@@ -383,8 +380,8 @@ export function registerCoordinatorRoutes(router) {
   // Supervisor-approved movement correction (append-only: NEVER overwrites original record!)
   router.post('/api/v1/movements/:id/correct', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const orig = db.prepare('SELECT * FROM movement_logs WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const orig = await db.prepare('SELECT * FROM movement_logs WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!orig) throw new HttpError(404, 'Movement log not found');
 
     const newDirection = asEnum(req.body?.direction, 'Corrected direction', ['IN', 'OUT']);
@@ -393,11 +390,11 @@ export function registerCoordinatorRoutes(router) {
 
     const correctionId = newId();
     const ts = nowIsoUtc();
-    runTx(() => {
-      db.prepare('UPDATE participants SET movement_state = ?, last_movement_at = ? WHERE id = ?').run(
+    await runTx(async () => {
+      await db.prepare('UPDATE participants SET movement_state = ?, last_movement_at = ? WHERE id = ?').run(
         newDirection, ts, orig.participant_id
       );
-      db.prepare(
+      await db.prepare(
         `INSERT INTO movement_logs
           (id, event_id, participant_id, team_id, lab_id, coordinator_assignment_id, actor_id, actor_name, direction, reason, remarks, is_correction, corrects_log_id, approved_by, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
@@ -407,7 +404,7 @@ export function registerCoordinatorRoutes(router) {
         reason, remarks || `Supervisor correction of log ${orig.id.slice(0, 8)}`,
         orig.id, actor.fullName, ts
       );
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'movement.corrected',

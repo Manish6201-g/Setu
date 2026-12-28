@@ -7,7 +7,7 @@ import { getCoordinatorAssignments, getJudgeScope } from './security.mjs';
  */
 const clients = new Set();
 
-export function addSseClient(req, res, user, eventId) {
+export async function addSseClient(req, res, user, eventId) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -16,9 +16,9 @@ export function addSseClient(req, res, user, eventId) {
   });
 
   const coordLabIds = new Set(
-    user.role === 'lab_coordinator' ? getCoordinatorAssignments(user.id, eventId).map((a) => a.lab_id) : []
+    user.role === 'lab_coordinator' ? (await getCoordinatorAssignments(user.id, eventId)).map((a) => a.lab_id) : []
   );
-  const judgeScope = user.role === 'judge' ? getJudgeScope(user.id, eventId) : null;
+  const judgeScope = user.role === 'judge' ? await getJudgeScope(user.id, eventId) : null;
 
   const client = {
     res,
@@ -83,8 +83,8 @@ export function emitRealtime(eventName, payload, scope = {}) {
   }
 }
 
-export function refreshCoordinatorScope(userId, eventId) {
-  const newLabIds = new Set(getCoordinatorAssignments(userId, eventId).map((a) => a.lab_id));
+export async function refreshCoordinatorScope(userId, eventId) {
+  const newLabIds = new Set((await getCoordinatorAssignments(userId, eventId)).map((a) => a.lab_id));
   for (const client of clients) {
     if (client.userId === userId && client.eventId === eventId) {
       client.coordLabIds = newLabIds;

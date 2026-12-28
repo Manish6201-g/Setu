@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CONFIG, WEB_DIR } from './config.mjs';
-import { initSchema, getEventIdFromReq } from './db.mjs';
+import { initSchema, getEventIdFromReq, dbDriver } from './db.mjs';
 import { seedDatabase } from './seed.mjs';
 import { Router, readJsonBody, sendJson } from './router.mjs';
 import { getAuthUser, HttpError, requireAuth } from './security.mjs';
@@ -18,9 +18,9 @@ import { registerJudgeRoutes } from './modules/judges.mjs';
 import { registerOperationsRoutes } from './modules/operations.mjs';
 import { registerReportRoutes } from './modules/reports.mjs';
 
-initSchema();
+await initSchema();
 if (CONFIG.seedOnEmpty) {
-  const r = seedDatabase({ force: false });
+  const r = await seedDatabase({ force: false });
   if (r.seeded) console.log('[db] Loaded initial SHASTRA 2027 sample dataset');
 }
 
@@ -30,6 +30,7 @@ const router = new Router();
 router.get('/api/v1/health', async () => ({
   status: 'ok',
   service: 'shasthra-command-api',
+  dbDriver,
   timestampUtc: new Date().toISOString(),
   uptimeSec: Math.round(process.uptime()),
   realtimeConnections: getConnectedCount(),
@@ -41,8 +42,8 @@ router.get('/api/v1/events/stream', async (req, res) => {
   if (user.role === 'participant' || user.role === 'team_leader') {
     throw new HttpError(403, 'Realtime updates are disabled for participant accounts. Use authenticated fetch and manual refresh.');
   }
-  const eventId = getEventIdFromReq(req);
-  addSseClient(req, res, user, eventId);
+  const eventId = await getEventIdFromReq(req);
+  await addSseClient(req, res, user, eventId);
   return undefined; // keeps connection open
 });
 
@@ -132,7 +133,7 @@ export function createServer() {
         const match = router.match(req.method, pathname);
         if (!match) throw new HttpError(404, `Endpoint not found: ${req.method} ${pathname}`);
         req.params = match.params;
-        req.user = getAuthUser(req);
+        req.user = await getAuthUser(req);
         if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
           req.body = await readJsonBody(req);
         } else {
@@ -167,6 +168,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = createServer();
   server.listen(CONFIG.port, CONFIG.host, () => {
     console.log(`\n  SHASTRA COMMAND server running at http://localhost:${CONFIG.port}`);
-    console.log(`  Database: ${CONFIG.dbPath}\n`);
+    console.log(`  Database: ${dbDriver === 'postgres' ? 'Supabase PostgreSQL (pooled)' : CONFIG.dbPath}\n`);
   });
 }

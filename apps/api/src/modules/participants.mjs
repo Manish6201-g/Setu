@@ -10,12 +10,13 @@ import { asString, asEmail, asUrl } from '../validation.mjs';
 import { ADMIN_ROLES, CHECKIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
+import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
 
 export function registerParticipantRoutes(router) {
   // List participants (Admin / Check-in coordinator only; never expose full list to participants/judges)
   router.get('/api/v1/participants', async (req) => {
     requireRoles(req, CHECKIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const q = (req.query?.q || '').trim().toLowerCase();
     const status = req.query?.status || '';
 
@@ -58,16 +59,16 @@ export function registerParticipantRoutes(router) {
       ${status === 'in' ? ` AND p.movement_state = 'IN'` : ''}
       ${status === 'out' ? ` AND p.movement_state = 'OUT'` : ''}
     `;
-    const total = db.prepare(totalSql).get(...params).c;
+    const total = (await db.prepare(totalSql).get(...params)).c;
 
     sql += ' ORDER BY p.registration_code ASC LIMIT ? OFFSET ?';
-    return { participants: db.prepare(sql).all(...params, limit, offset), total, limit, offset };
+    return { participants: await db.prepare(sql).all(...params, limit, offset), total, limit, offset };
   });
 
   // Admin: create participant
   router.post('/api/v1/participants', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
     const email = asEmail(req.body?.email);
     const phone = asString(req.body?.phone, 'Phone', { max: 30 });
@@ -78,44 +79,43 @@ export function registerParticipantRoutes(router) {
     const teamId = asString(req.body?.teamId, 'Team ID', { max: 80 });
     const verified = req.body?.verified ? 1 : 0;
 
-    const result = runTx(() => {
-      const count = db.prepare('SELECT COUNT(*) AS c FROM participants WHERE event_id = ?').get(eventId).c;
+    const result = await runTx(async () => {
+      const count = (await db.prepare('SELECT COUNT(*) AS c FROM participants WHERE event_id = ?').get(eventId)).c;
       const regCode = `SH27-P${String(count + 101).padStart(4, '0')}`;
       const qrToken = `SH27:${regCode}:${newId().slice(0, 8).toUpperCase()}`;
       const id = newId();
       const ts = nowIsoUtc();
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO participants
           (id, event_id, registration_code, full_name, email, phone, college, branch, year_of_study, dietary_pref, verified, checked_in, movement_state, qr_token, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'NOT_CHECKED_IN', ?, ?)`
       ).run(id, eventId, regCode, fullName, email, phone, college, branch, yearOfStudy, dietaryPref, verified, qrToken, ts);
 
       if (teamId) {
-        const team = db.prepare('SELECT id FROM teams WHERE id = ? AND event_id = ?').get(teamId, eventId);
+        const team = await db.prepare('SELECT id FROM teams WHERE id = ? AND event_id = ?').get(teamId, eventId);
         if (!team) throw new HttpError(404, 'Team not found');
 
-        // Consistency & capacity check if team is ALREADY allocated to a lab!
-        const activeAlloc = db.prepare('SELECT * FROM lab_allocations WHERE team_id = ? AND is_active = 1').get(teamId);
+        const activeAlloc = await db.prepare('SELECT * FROM lab_allocations WHERE team_id = ? AND is_active = 1').get(teamId);
         if (activeAlloc) {
-          const lab = db.prepare('SELECT * FROM labs WHERE id = ?').get(activeAlloc.lab_id);
-          const usedSeats = db.prepare('SELECT COALESCE(SUM(seats_used),0) AS s FROM lab_allocations WHERE lab_id = ? AND is_active = 1').get(lab.id).s;
+          const lab = await db.prepare('SELECT * FROM labs WHERE id = ?').get(activeAlloc.lab_id);
+          const usedSeats = (await db.prepare('SELECT COALESCE(SUM(seats_used),0) AS s FROM lab_allocations WHERE lab_id = ? AND is_active = 1').get(lab.id)).s;
           if (usedSeats + 1 > lab.seat_capacity) {
             throw new HttpError(
               409,
               `Cannot add member: team's assigned lab (${lab.code}) has no spare seats (${usedSeats}/${lab.seat_capacity}). Reallocate the team first.`
             );
           }
-          db.prepare('UPDATE lab_allocations SET seats_used = seats_used + 1 WHERE id = ?').run(activeAlloc.id);
+          await db.prepare('UPDATE lab_allocations SET seats_used = seats_used + 1 WHERE id = ?').run(activeAlloc.id);
         }
 
-        db.prepare(
+        await db.prepare(
           `INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at)
            VALUES (?, ?, ?, 0, 1, ?)`
         ).run(newId(), teamId, id, ts);
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'participant.created',
@@ -133,13 +133,13 @@ export function registerParticipantRoutes(router) {
   // Verify or update participant
   router.patch('/api/v1/participants/:id', async (req) => {
     const actor = requireRoles(req, CHECKIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const p = db.prepare('SELECT * FROM participants WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const p = await db.prepare('SELECT * FROM participants WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!p) throw new HttpError(404, 'Participant not found');
 
     const verified = req.body?.verified != null ? (req.body.verified ? 1 : 0) : p.verified;
-    db.prepare('UPDATE participants SET verified = ? WHERE id = ?').run(verified, p.id);
-    logAudit({
+    await db.prepare('UPDATE participants SET verified = ? WHERE id = ?').run(verified, p.id);
+    await logAudit({
       eventId,
       actor,
       action: 'participant.verified_updated',
@@ -154,12 +154,12 @@ export function registerParticipantRoutes(router) {
   // Check-in a participant by ID, registration code, or QR token
   router.post('/api/v1/checkin', async (req) => {
     const actor = requireRoles(req, CHECKIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const lookup = asString(req.body?.code || req.body?.participantId || req.body?.qrToken, 'Code or participant ID', { required: true });
     const checkpoint = asString(req.body?.checkpoint, 'Checkpoint', { max: 80 }) || 'Main Registration Desk';
 
-    const result = runTx(() => {
-      const p = db
+    const result = await runTx(async () => {
+      const p = await db
         .prepare(
           `SELECT * FROM participants
            WHERE event_id = ? AND (id = ? OR LOWER(registration_code) = LOWER(?) OR qr_token = ?)`
@@ -169,17 +169,17 @@ export function registerParticipantRoutes(router) {
       if (p.checked_in) throw new HttpError(409, `${p.full_name} (${p.registration_code}) is already checked in`);
 
       const ts = nowIsoUtc();
-      db.prepare(
+      await db.prepare(
         `UPDATE participants SET verified = 1, checked_in = 1, checked_in_at = ?, movement_state = 'IN', last_movement_at = ?
          WHERE id = ?`
       ).run(ts, ts, p.id);
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO checkin_logs (id, event_id, participant_id, actor_id, actor_name, checkpoint, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(newId(), eventId, p.id, actor.id, actor.fullName, checkpoint, ts);
 
-      const team = db.prepare(`
+      const team = await db.prepare(`
         SELECT t.id, t.team_code, t.name, l.code AS lab_code, l.name AS lab_name, l.building, l.floor
         FROM team_members tm
         JOIN teams t ON t.id = tm.team_id
@@ -188,7 +188,7 @@ export function registerParticipantRoutes(router) {
         WHERE tm.participant_id = ? AND tm.is_active = 1
       `).get(p.id);
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'participant.checked_in',
@@ -219,11 +219,11 @@ export function registerParticipantRoutes(router) {
   // Check-in entire team at once
   router.post('/api/v1/checkin/team/:teamId', async (req) => {
     const actor = requireRoles(req, CHECKIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const checkpoint = asString(req.body?.checkpoint, 'Checkpoint', { max: 80 }) || 'Main Registration Desk';
 
-    const checkedInIds = runTx(() => {
-      const members = db.prepare(`
+    const checkedInIds = await runTx(async () => {
+      const members = await db.prepare(`
         SELECT p.* FROM team_members tm
         JOIN participants p ON p.id = tm.participant_id
         WHERE tm.team_id = ? AND tm.is_active = 1 AND p.event_id = ?
@@ -234,18 +234,18 @@ export function registerParticipantRoutes(router) {
       const updated = [];
       for (const m of members) {
         if (m.checked_in) continue;
-        db.prepare(
+        await db.prepare(
           `UPDATE participants SET verified = 1, checked_in = 1, checked_in_at = ?, movement_state = 'IN', last_movement_at = ?
            WHERE id = ?`
         ).run(ts, ts, m.id);
-        db.prepare(
+        await db.prepare(
           `INSERT INTO checkin_logs (id, event_id, participant_id, actor_id, actor_name, checkpoint, recorded_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(newId(), eventId, m.id, actor.id, actor.fullName, checkpoint, ts);
         updated.push(m.id);
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'team.checked_in',
@@ -263,8 +263,8 @@ export function registerParticipantRoutes(router) {
   // List teams with member counts, IN/OUT counts, and active lab allocation
   router.get('/api/v1/teams', async (req) => {
     requireRoles(req, CHECKIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const teams = db.prepare(`
+    const eventId = await getEventIdFromReq(req);
+    const teams = await db.prepare(`
       SELECT t.*,
         (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id AND tm.is_active = 1) AS member_count,
         (SELECT COUNT(*) FROM team_members tm JOIN participants p ON p.id = tm.participant_id WHERE tm.team_id = t.id AND tm.is_active = 1 AND p.checked_in = 1) AS checked_in_count,
@@ -287,54 +287,52 @@ export function registerParticipantRoutes(router) {
       WHERE tm.team_id = ? AND tm.is_active = 1
       ORDER BY tm.is_leader DESC, p.registration_code ASC
     `);
-    const enriched = teams.map((t) => ({ ...t, members: memberStmt.all(t.id) }));
+    const enriched = await Promise.all(teams.map(async (t) => ({ ...t, members: await memberStmt.all(t.id) })));
     return { teams: enriched };
   });
 
   // Create team
   router.post('/api/v1/teams', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const name = asString(req.body?.name, 'Team name', { required: true, max: 120 });
     const track = asString(req.body?.track, 'Track', { max: 80 }) || 'Artificial Intelligence & Emerging Technologies';
     const projectTitle = asString(req.body?.projectTitle, 'Project title', { max: 160 });
     const problemStatement = asString(req.body?.problemStatement, 'Problem statement', { max: 1000 });
 
-    const count = db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId).c;
+    const count = (await db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId)).c;
     const teamCode = `SH27-T${String(count + 1).padStart(3, '0')}`;
     const id = newId();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO teams (id, event_id, team_code, name, track, project_title, problem_statement, submission_status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)`
     ).run(id, eventId, teamCode, name, track, projectTitle, problemStatement, nowIsoUtc());
 
-    logAudit({ eventId, actor, action: 'team.created', entityType: 'team', entityId: id, after: { teamCode, name } });
+    cacheInvalidatePrefix('public:');
+    await logAudit({ eventId, actor, action: 'team.created', entityType: 'team', entityId: id, after: { teamCode, name } });
     return { status: 201, body: { id, teamCode, name } };
   });
 
-  // Participant Venue-Only endpoint (NO team roster, NO judge/coordinator/admin data, NO Realtime)
-  // Identity is taken strictly from the authenticated session; client-supplied IDs are ignored.
-  router.get('/api/v1/my/venue', async (req) => {
-    const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
-    const p = db.prepare(
+  // Helper: cached, strictly venue-only lookup (30s TTL protects Supabase Free from traffic bursts)
+  async function loadVenueOnly(user, eventId) {
+    const cacheKey = `venue:${user.id}:${eventId}`;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+
+    const p = await db.prepare(
       'SELECT id, registration_code, full_name FROM participants WHERE user_id = ? AND event_id = ?'
     ).get(user.id, eventId);
     if (!p && !isAdmin(user)) {
       throw new HttpError(404, 'No participant record linked to this account');
     }
-    const participant = p || db.prepare(
+    const participant = p || await db.prepare(
       'SELECT id, registration_code, full_name FROM participants WHERE event_id = ? ORDER BY registration_code ASC LIMIT 1'
     ).get(eventId);
     if (!participant) {
-      return {
-        assigned: false,
-        message: 'Venue not assigned yet',
-        venue: null,
-      };
+      return cacheSet(cacheKey, { assigned: false, message: 'Venue not assigned yet', venue: null }, 30_000);
     }
 
-    const row = db.prepare(`
+    const row = await db.prepare(`
       SELECT l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.venue_description, la.allocated_at
       FROM team_members tm
       JOIN lab_allocations la ON la.team_id = tm.team_id AND la.is_active = 1
@@ -344,14 +342,9 @@ export function registerParticipantRoutes(router) {
     `).get(participant.id);
 
     if (!row) {
-      return {
-        assigned: false,
-        message: 'Venue not assigned yet',
-        venue: null,
-      };
+      return cacheSet(cacheKey, { assigned: false, message: 'Venue not assigned yet', venue: null }, 30_000);
     }
-
-    return {
+    return cacheSet(cacheKey, {
       assigned: true,
       message: null,
       venue: {
@@ -362,51 +355,30 @@ export function registerParticipantRoutes(router) {
         locationInstructions: row.venue_description || null,
         allocatedAt: row.allocated_at,
       },
-    };
+    }, 30_000);
+  }
+
+  // Participant Venue-Only endpoint (NO team roster, NO judge/coordinator/admin data, NO Realtime)
+  router.get('/api/v1/my/venue', async (req) => {
+    const user = requireAuth(req);
+    const eventId = await getEventIdFromReq(req);
+    return loadVenueOnly(user, eventId);
   });
 
-  // Legacy /api/v1/my/participant — locked to venue-only for participants (no team-wide/marks/movement leaks)
+  // Legacy /api/v1/my/participant — locked to venue-only for participants
   router.get('/api/v1/my/participant', async (req) => {
     const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
-    const p = db.prepare('SELECT id, registration_code, full_name FROM participants WHERE user_id = ? AND event_id = ?').get(user.id, eventId);
-    if (!p && !isAdmin(user)) {
-      throw new HttpError(404, 'No participant record linked to this account');
-    }
-    const participant = p || db.prepare('SELECT id, registration_code, full_name FROM participants WHERE event_id = ? ORDER BY registration_code ASC LIMIT 1').get(eventId);
-    if (!participant) return { assigned: false, message: 'Venue not assigned yet', venue: null };
-
-    const row = db.prepare(`
-      SELECT l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.venue_description, la.allocated_at
-      FROM team_members tm
-      JOIN lab_allocations la ON la.team_id = tm.team_id AND la.is_active = 1
-      JOIN labs l ON l.id = la.lab_id
-      WHERE tm.participant_id = ? AND tm.is_active = 1
-      LIMIT 1
-    `).get(participant.id);
-
-    if (!row) return { assigned: false, message: 'Venue not assigned yet', venue: null };
-    return {
-      assigned: true,
-      message: null,
-      venue: {
-        labCode: row.lab_code,
-        labName: row.lab_name,
-        building: row.building,
-        floor: row.floor,
-        locationInstructions: row.venue_description || null,
-        allocatedAt: row.allocated_at,
-      },
-    };
+    const eventId = await getEventIdFromReq(req);
+    return loadVenueOnly(user, eventId);
   });
 
   // Participant Portal: submit or update own team's project details
   router.put('/api/v1/my/project', async (req) => {
     const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
-    const p = db.prepare('SELECT * FROM participants WHERE user_id = ? AND event_id = ?').get(user.id, eventId);
+    const eventId = await getEventIdFromReq(req);
+    const p = await db.prepare('SELECT * FROM participants WHERE user_id = ? AND event_id = ?').get(user.id, eventId);
     if (!p) throw new HttpError(403, 'Only participants can update their team submission');
-    const tm = db.prepare('SELECT team_id FROM team_members WHERE participant_id = ? AND is_active = 1').get(p.id);
+    const tm = await db.prepare('SELECT team_id FROM team_members WHERE participant_id = ? AND is_active = 1').get(p.id);
     if (!tm) throw new HttpError(400, 'You are not assigned to a team yet');
 
     const projectTitle = asString(req.body?.projectTitle, 'Project title', { required: true, max: 160 });
@@ -418,7 +390,7 @@ export function registerParticipantRoutes(router) {
     const slidesUrl = asUrl(req.body?.slidesUrl, 'Presentation URL');
     const status = req.body?.submit ? 'submitted' : 'draft';
 
-    db.prepare(
+    await db.prepare(
       `UPDATE teams
        SET project_title = ?, problem_statement = ?, abstract_text = ?, tech_stack = ?,
            repo_url = ?, demo_url = ?, slides_url = ?, submission_status = ?,
@@ -431,7 +403,7 @@ export function registerParticipantRoutes(router) {
       tm.team_id, eventId
     );
 
-    logAudit({
+    await logAudit({
       eventId,
       actor: user,
       action: status === 'submitted' ? 'project.submitted' : 'project.draft_saved',

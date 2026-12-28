@@ -1,30 +1,113 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { CONFIG } from './config.mjs';
+import { toPgPlaceholders } from './db-sql-util.mjs';
 
-fs.mkdirSync(path.dirname(CONFIG.dbPath), { recursive: true });
+export const dbDriver = /^postgres(ql)?:\/\//i.test(CONFIG.databaseUrl) ? 'postgres' : 'sqlite';
 
-export const db = new DatabaseSync(CONFIG.dbPath);
+const txStorage = new AsyncLocalStorage();
+let sqliteDb = null;
+let pgPool = null;
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
+if (dbDriver === 'postgres') {
+  const pgMod = await import('pg');
+  const pg = pgMod.default || pgMod;
+  // Return JS numbers for PostgreSQL BIGINT (COUNT/SUM) and NUMERIC aggregates so responses match SQLite
+  pg.types.setTypeParser(20, (val) => (val === null ? null : Number(val)));
+  pg.types.setTypeParser(1700, (val) => (val === null ? null : Number(val)));
 
-export function runTx(fn) {
-  db.exec('BEGIN IMMEDIATE;');
+  const isLocal = /localhost|127\.0\.0\.1/i.test(CONFIG.databaseUrl);
+  pgPool = new pg.Pool({
+    connectionString: CONFIG.databaseUrl,
+    max: Math.max(2, Math.min(20, CONFIG.pgPoolMax || 10)),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+  });
+} else {
+  const { DatabaseSync } = await import('node:sqlite');
+  fs.mkdirSync(path.dirname(CONFIG.dbPath), { recursive: true });
+  sqliteDb = new DatabaseSync(CONFIG.dbPath);
+  sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  sqliteDb.exec('PRAGMA foreign_keys = ON;');
+  sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+}
+
+function getPgRunner() {
+  return txStorage.getStore() || pgPool;
+}
+
+export const db =
+  dbDriver === 'postgres'
+    ? {
+        exec: async (sql) => {
+          await getPgRunner().query(sql);
+        },
+        prepare: (sql) => {
+          const pgSql = toPgPlaceholders(sql);
+          return {
+            get: async (...params) => {
+              const res = await getPgRunner().query(pgSql, params);
+              return res.rows[0];
+            },
+            all: async (...params) => {
+              const res = await getPgRunner().query(pgSql, params);
+              return res.rows;
+            },
+            run: async (...params) => {
+              const res = await getPgRunner().query(pgSql, params);
+              return { changes: res.rowCount ?? 0 };
+            },
+          };
+        },
+      }
+    : sqliteDb;
+
+export async function runTx(fn) {
+  if (dbDriver === 'postgres') {
+    const client = await pgPool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await txStorage.run(client, () => fn());
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  sqliteDb.exec('BEGIN IMMEDIATE;');
   try {
-    const result = fn();
-    db.exec('COMMIT;');
+    const result = await fn();
+    sqliteDb.exec('COMMIT;');
     return result;
   } catch (err) {
-    try { db.exec('ROLLBACK;'); } catch {}
+    try { sqliteDb.exec('ROLLBACK;'); } catch {}
     throw err;
   }
 }
 
-export function initSchema() {
-  db.exec(`
+export async function closeDb() {
+  if (pgPool) {
+    await pgPool.end();
+    pgPool = null;
+  } else if (sqliteDb) {
+    sqliteDb.close();
+  }
+}
+
+export async function initSchema() {
+  if (dbDriver === 'postgres') {
+    // Schema is applied via database/supabase/001_schema.sql + 002_rls_lockdown.sql
+    await pgPool.query('SELECT 1');
+    return;
+  }
+
+  sqliteDb.exec(`
     CREATE TABLE IF NOT EXISTS events (
       id TEXT PRIMARY KEY,
       code TEXT UNIQUE NOT NULL,
@@ -373,10 +456,9 @@ export function initSchema() {
     );
   `);
 
-  // Clean up tables from removed modules if upgrading an existing database
-  const vCols = db.prepare('PRAGMA table_info(volunteers)').all().map((c) => c.name);
+  const vCols = sqliteDb.prepare('PRAGMA table_info(volunteers)').all().map((c) => c.name);
   if (vCols.length && !vCols.includes('team_group')) {
-    db.exec(`
+    sqliteDb.exec(`
       PRAGMA foreign_keys = OFF;
       CREATE TABLE volunteers_new (
         id TEXT PRIMARY KEY,
@@ -399,7 +481,7 @@ export function initSchema() {
     `);
   }
 
-  db.exec(`
+  sqliteDb.exec(`
     PRAGMA foreign_keys = OFF;
     DROP TABLE IF EXISTS expenses;
     DROP TABLE IF EXISTS budget_categories;
@@ -413,14 +495,13 @@ export function initSchema() {
     PRAGMA foreign_keys = ON;
   `);
 
-  const pCols = db.prepare('PRAGMA table_info(participants)').all().map((c) => c.name);
+  const pCols = sqliteDb.prepare('PRAGMA table_info(participants)').all().map((c) => c.name);
   if (!pCols.includes('external_registration_id')) {
-    db.exec('ALTER TABLE participants ADD COLUMN external_registration_id TEXT;');
+    sqliteDb.exec('ALTER TABLE participants ADD COLUMN external_registration_id TEXT;');
   }
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_participants_ext_reg ON participants(event_id, external_registration_id) WHERE external_registration_id IS NOT NULL;');
+  sqliteDb.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_participants_ext_reg ON participants(event_id, external_registration_id) WHERE external_registration_id IS NOT NULL;');
 
-  // Performance indexes matching real filters, joins, and ordering
-  db.exec(`
+  sqliteDb.exec(`
     CREATE INDEX IF NOT EXISTS idx_participants_event_state ON participants(event_id, movement_state);
     CREATE INDEX IF NOT EXISTS idx_participants_user ON participants(user_id);
     CREATE INDEX IF NOT EXISTS idx_team_members_part_active ON team_members(participant_id, is_active);
@@ -433,15 +514,15 @@ export function initSchema() {
   `);
 }
 
-export function getActiveEventId() {
-  const row = db.prepare(`SELECT id FROM events WHERE status = 'active' ORDER BY created_at DESC LIMIT 1`).get();
+export async function getActiveEventId() {
+  const row = await db.prepare(`SELECT id FROM events WHERE status = 'active' ORDER BY created_at DESC LIMIT 1`).get();
   return row?.id || null;
 }
 
-export function getEventIdFromReq(req) {
+export async function getEventIdFromReq(req) {
   const requested = req.headers?.['x-event-id'] || req.query?.eventId;
   if (requested) {
-    const found = db.prepare('SELECT id FROM events WHERE id = ?').get(String(requested));
+    const found = await db.prepare('SELECT id FROM events WHERE id = ?').get(String(requested));
     if (found) return found.id;
   }
   return getActiveEventId();

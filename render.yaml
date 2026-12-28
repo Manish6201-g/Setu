@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: shastra-2027-command
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.0.0
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 8080
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SEED_ON_EMPTY
+        value: "false"
+      - key: PG_POOL_MAX
+        value: "10"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

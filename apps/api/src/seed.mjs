@@ -1,52 +1,64 @@
 import { pathToFileURL } from 'node:url';
-import { db, initSchema, runTx } from './db.mjs';
+import { db, dbDriver, initSchema, runTx, closeDb } from './db.mjs';
 import { hashPassword, newId } from './security.mjs';
 import { nowIsoUtc } from './config.mjs';
 
-export function seedDatabase({ force = false } = {}) {
-  initSchema();
+export async function seedDatabase({ force = false } = {}) {
+  await initSchema();
 
-  const existing = db.prepare('SELECT COUNT(*) AS c FROM events').get().c;
+  const existing = (await db.prepare('SELECT COUNT(*) AS c FROM events').get()).c;
   if (existing > 0 && !force) return { seeded: false, reason: 'Database already populated' };
 
   if (force) {
-    db.exec(`
-      PRAGMA foreign_keys = OFF;
-      DELETE FROM evaluation_corrections;
-      DELETE FROM evaluation_scores;
-      DELETE FROM evaluations;
-      DELETE FROM evaluation_criteria;
-      DELETE FROM rubric_versions;
-      DELETE FROM judge_team_assignments;
-      DELETE FROM judge_lab_assignments;
-      DELETE FROM judges;
-      DELETE FROM movement_logs;
-      DELETE FROM coordinator_lab_assignments;
-      DELETE FROM checkin_logs;
-      DELETE FROM lab_allocations;
-      DELETE FROM labs;
-      DELETE FROM team_members;
-      DELETE FROM teams;
-      DELETE FROM participants;
-      DELETE FROM volunteers;
-      DELETE FROM schedule_items;
-      DELETE FROM incidents;
-      DELETE FROM announcements;
-      DELETE FROM audit_logs;
-      DELETE FROM sessions;
-      DELETE FROM users;
-      DELETE FROM event_settings;
-      DELETE FROM events;
-      PRAGMA foreign_keys = ON;
-    `);
+    if (dbDriver === 'postgres') {
+      await db.exec(`
+        TRUNCATE TABLE
+          evaluation_corrections, evaluation_scores, evaluations, evaluation_criteria, rubric_versions,
+          judge_team_assignments, judge_lab_assignments, judges,
+          movement_logs, coordinator_lab_assignments, checkin_logs, lab_allocations, labs,
+          team_members, teams, participants, volunteers, schedule_items, incidents, announcements,
+          audit_logs, sessions, users, event_settings, events
+        CASCADE;
+      `);
+    } else {
+      await db.exec(`
+        PRAGMA foreign_keys = OFF;
+        DELETE FROM evaluation_corrections;
+        DELETE FROM evaluation_scores;
+        DELETE FROM evaluations;
+        DELETE FROM evaluation_criteria;
+        DELETE FROM rubric_versions;
+        DELETE FROM judge_team_assignments;
+        DELETE FROM judge_lab_assignments;
+        DELETE FROM judges;
+        DELETE FROM movement_logs;
+        DELETE FROM coordinator_lab_assignments;
+        DELETE FROM checkin_logs;
+        DELETE FROM lab_allocations;
+        DELETE FROM labs;
+        DELETE FROM team_members;
+        DELETE FROM teams;
+        DELETE FROM participants;
+        DELETE FROM volunteers;
+        DELETE FROM schedule_items;
+        DELETE FROM incidents;
+        DELETE FROM announcements;
+        DELETE FROM audit_logs;
+        DELETE FROM sessions;
+        DELETE FROM users;
+        DELETE FROM event_settings;
+        DELETE FROM events;
+        PRAGMA foreign_keys = ON;
+      `);
+    }
   }
 
-  runTx(() => {
+  await runTx(async () => {
     const ts = nowIsoUtc();
     const eventId = newId();
 
     // 1. Active Event Edition: SHASTRA 2027
-    db.prepare(
+    await db.prepare(
       `INSERT INTO events (id, code, name, theme, organiser, venue, starts_at, ends_at, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
     ).run(
@@ -79,7 +91,7 @@ export function seedDatabase({ force = false } = {}) {
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
     );
     for (const u of Object.values(users)) {
-      insertUser.run(u.id, u.email, hashPassword(u.pw), u.name, u.phone, u.role, u.role === 'super_admin' ? 1 : 0, ts, ts);
+      await insertUser.run(u.id, u.email, hashPassword(u.pw), u.name, u.phone, u.role, u.role === 'super_admin' ? 1 : 0, ts, ts);
     }
 
     // 3. Labs (sample university labs — flagged as pending university confirmation)
@@ -99,7 +111,7 @@ export function seedDatabase({ force = false } = {}) {
     for (const l of labDefs) {
       const id = newId();
       labIds[l.code] = id;
-      insertLab.run(id, eventId, l.code, l.name, l.building, l.floor, l.desc, l.cap);
+      await insertLab.run(id, eventId, l.code, l.name, l.building, l.floor, l.desc, l.cap);
     }
 
     // 5. Teams & Participants (8 sample teams, 40 participants)
@@ -203,16 +215,18 @@ export function seedDatabase({ force = false } = {}) {
     const twelveMinAgo = new Date(Date.now() - 12 * 60 * 1000).toISOString();
     const twoHoursAgo = new Date(Date.now() - 120 * 60 * 1000).toISOString();
 
-    teamDefs.forEach((td, tIdx) => {
+    for (let tIdx = 0; tIdx < teamDefs.length; tIdx++) {
+      const td = teamDefs[tIdx];
       const teamId = newId();
       teamIds[td.code] = teamId;
-      insertTeam.run(
+      await insertTeam.run(
         teamId, eventId, td.code, td.name, td.track, td.title, td.problem, td.abstract, td.stack,
         td.repo || null, td.demo || null, td.slides || null, td.status,
         td.status === 'submitted' ? twoHoursAgo : null, ts
       );
 
-      td.members.forEach((mName, mIdx) => {
+      for (let mIdx = 0; mIdx < td.members.length; mIdx++) {
+        const mName = td.members[mIdx];
         const pid = newId();
         const regCode = `SH27-P${String(pSeq++).padStart(4, '0')}`;
         const qrToken = `SH27:${regCode}:KEY${tIdx}${mIdx}`;
@@ -224,7 +238,7 @@ export function seedDatabase({ force = false } = {}) {
         const email = linkedUserId ? users.partLeader.email : `${mName.toLowerCase().replace(/[^a-z]/g, '.')}@college.edu`;
         const lastMoveAt = state === 'OUT' ? (tIdx === 0 && mIdx === 3 ? oneHourAgo : twelveMinAgo) : (checkedIn ? twoHoursAgo : null);
 
-        insertPart.run(
+        await insertPart.run(
           pid, eventId, linkedUserId, regCode, mName, email,
           `+91 98100 ${String(pSeq).padStart(5, '0')}`,
           colleges[(tIdx + mIdx) % colleges.length],
@@ -234,16 +248,16 @@ export function seedDatabase({ force = false } = {}) {
           ['M', 'L', 'XL', 'M', 'S'][mIdx],
           verified, checkedIn, checkedIn ? twoHoursAgo : null, state, lastMoveAt, qrToken, ts
         );
-        insertTm.run(newId(), teamId, pid, isLeader ? 1 : 0, ts);
+        await insertTm.run(newId(), teamId, pid, isLeader ? 1 : 0, ts);
 
         if (checkedIn && td.lab) {
-          db.prepare(
+          await db.prepare(
             `INSERT INTO checkin_logs (id, event_id, participant_id, actor_id, actor_name, checkpoint, recorded_at)
              VALUES (?, ?, ?, ?, ?, 'Main Registration Desk', ?)`
           ).run(newId(), eventId, pid, users.checkin.id, users.checkin.name, twoHoursAgo);
 
           if (state === 'OUT') {
-            insertMove.run(
+            await insertMove.run(
               newId(), eventId, pid, teamId, labIds[td.lab],
               users.coord1.id, users.coord1.name,
               'OUT',
@@ -253,12 +267,12 @@ export function seedDatabase({ force = false } = {}) {
             );
           }
         }
-      });
+      }
 
       if (td.lab) {
-        insertAlloc.run(newId(), eventId, teamId, labIds[td.lab], td.members.length, users.checkin.name, twoHoursAgo);
+        await insertAlloc.run(newId(), eventId, teamId, labIds[td.lab], td.members.length, users.checkin.name, twoHoursAgo);
       }
-    });
+    }
 
     // 6. Coordinator Assignments (Active + Upcoming)
     const shiftStart = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
@@ -266,17 +280,17 @@ export function seedDatabase({ force = false } = {}) {
     const nextStart = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
     const nextEnd = new Date(Date.now() + 13 * 60 * 60 * 1000).toISOString();
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO coordinator_lab_assignments (id, event_id, coordinator_id, coordinator_code, lab_id, venue, duty_date, shift_label, reporting_time, start_time, end_time, status, is_extended, created_at)
        VALUES (?, ?, ?, 'CZ-CO-001', ?, 'Block B, 1st Floor (LAB-04)', 'Event Day 1', 'Day Shift (08:00 AM–04:00 PM)', '07:45 AM', ?, ?, 'active', 0, ?)`
     ).run(newId(), eventId, users.coord1.id, labIds['LAB-04'], shiftStart, shiftEnd, ts);
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO coordinator_lab_assignments (id, event_id, coordinator_id, coordinator_code, lab_id, venue, duty_date, shift_label, reporting_time, start_time, end_time, status, is_extended, created_at)
        VALUES (?, ?, ?, 'CZ-CO-002', ?, 'Block A, 2nd Floor (LAB-01)', 'Event Day 1', 'Day Shift (08:00 AM–04:00 PM)', '07:45 AM', ?, ?, 'active', 0, ?)`
     ).run(newId(), eventId, users.coord2.id, labIds['LAB-01'], shiftStart, shiftEnd, ts);
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO coordinator_lab_assignments (id, event_id, coordinator_id, coordinator_code, lab_id, venue, duty_date, shift_label, reporting_time, start_time, end_time, status, is_extended, created_at)
        VALUES (?, ?, ?, 'CZ-CO-003', ?, 'Block C, 1st Floor (LAB-07)', 'Event Day 1', 'Night Shift (04:00 PM–12:00 AM)', '03:45 PM', ?, ?, 'upcoming', 0, ?)`
     ).run(newId(), eventId, users.coord3.id, labIds['LAB-07'], nextStart, nextEnd, ts);
@@ -284,14 +298,14 @@ export function seedDatabase({ force = false } = {}) {
     // 7. Judges, Lab/Team Assignments & Versioned Rubric (6 criteria × 10 max marks = 60 total across all tracks)
     const judge1Id = newId();
     const judge2Id = newId();
-    db.prepare(`INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight) VALUES (?, ?, ?, 'CZ-JD-001', 'Google Developer Expert / IIT Ropar', 'AI Systems & Cloud Architecture', 1.0)`).run(judge1Id, eventId, users.judge1.id);
-    db.prepare(`INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight) VALUES (?, ?, ?, 'CZ-JD-002', 'Principal Engineer, Atlassian', 'Security, Distributed Systems & Product', 1.0)`).run(judge2Id, eventId, users.judge2.id);
+    await db.prepare(`INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight) VALUES (?, ?, ?, 'CZ-JD-001', 'Google Developer Expert / IIT Ropar', 'AI Systems & Cloud Architecture', 1.0)`).run(judge1Id, eventId, users.judge1.id);
+    await db.prepare(`INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight) VALUES (?, ?, ?, 'CZ-JD-002', 'Principal Engineer, Atlassian', 'Security, Distributed Systems & Product', 1.0)`).run(judge2Id, eventId, users.judge2.id);
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO judge_lab_assignments (id, event_id, judge_id, lab_id, venue, duty_date, reporting_time, start_time, end_time, round_name)
        VALUES (?, ?, ?, ?, 'Block B, 1st Floor (LAB-04)', 'Event Day 2', '09:30 AM', '2027-02-21T04:00:00.000Z', '2027-02-21T08:00:00.000Z', 'Final Evaluation')`
     ).run(newId(), eventId, judge1Id, labIds['LAB-04']);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO judge_lab_assignments (id, event_id, judge_id, lab_id, venue, duty_date, reporting_time, start_time, end_time, round_name)
        VALUES (?, ?, ?, ?, 'Block A, 2nd Floor (LAB-01)', 'Event Day 2', '09:30 AM', '2027-02-21T04:00:00.000Z', '2027-02-21T08:00:00.000Z', 'Final Evaluation')`
     ).run(newId(), eventId, judge2Id, labIds['LAB-01']);
@@ -300,15 +314,15 @@ export function seedDatabase({ force = false } = {}) {
     const j1Teams = ['SH27-T001', 'SH27-T002', 'SH27-T003'];
     const j2Teams = ['SH27-T001', 'SH27-T005', 'SH27-T007'];
     for (const tc of j1Teams) {
-      db.prepare(`INSERT INTO judge_team_assignments (id, event_id, judge_id, team_id, round_name, assigned_at) VALUES (?, ?, ?, ?, 'Final Evaluation', ?)`).run(newId(), eventId, judge1Id, teamIds[tc], ts);
+      await db.prepare(`INSERT INTO judge_team_assignments (id, event_id, judge_id, team_id, round_name, assigned_at) VALUES (?, ?, ?, ?, 'Final Evaluation', ?)`).run(newId(), eventId, judge1Id, teamIds[tc], ts);
     }
     for (const tc of j2Teams) {
-      db.prepare(`INSERT INTO judge_team_assignments (id, event_id, judge_id, team_id, round_name, assigned_at) VALUES (?, ?, ?, ?, 'Final Evaluation', ?)`).run(newId(), eventId, judge2Id, teamIds[tc], ts);
+      await db.prepare(`INSERT INTO judge_team_assignments (id, event_id, judge_id, team_id, round_name, assigned_at) VALUES (?, ?, ?, ?, 'Final Evaluation', ?)`).run(newId(), eventId, judge2Id, teamIds[tc], ts);
     }
 
     // Rubric v1 (Uniform scale: max 10 marks per criterion across every track = 60 total)
     const rubricId = newId();
-    db.prepare(`INSERT INTO rubric_versions (id, event_id, version, title, total_marks, is_active, created_at) VALUES (?, ?, 1, 'SHASTRA 2027 Standard Rubric', 60, 1, ?)`).run(rubricId, eventId, ts);
+    await db.prepare(`INSERT INTO rubric_versions (id, event_id, version, title, total_marks, is_active, created_at) VALUES (?, ?, 1, 'SHASTRA 2027 Standard Rubric', 60, 1, ?)`).run(rubricId, eventId, ts);
     const criteriaDefs = [
       { name: 'Innovation and originality', desc: 'Novelty of idea and differentiation from existing solutions', max: 10 },
       { name: 'Technical implementation', desc: 'Architecture quality, working prototype, reliability and code craft', max: 10 },
@@ -318,11 +332,12 @@ export function seedDatabase({ force = false } = {}) {
       { name: 'Impact and scalability', desc: 'Potential reach, adoption path and scalability under growth', max: 10 },
     ];
     const critIds = [];
-    criteriaDefs.forEach((c, idx) => {
+    for (let idx = 0; idx < criteriaDefs.length; idx++) {
+      const c = criteriaDefs[idx];
       const cid = newId();
       critIds.push(cid);
-      db.prepare(`INSERT INTO evaluation_criteria (id, rubric_version_id, name, description, max_marks, sort_order) VALUES (?, ?, ?, ?, ?, ?)`).run(cid, rubricId, c.name, c.desc, c.max, idx + 1);
-    });
+      await db.prepare(`INSERT INTO evaluation_criteria (id, rubric_version_id, name, description, max_marks, sort_order) VALUES (?, ?, ?, ?, ?, ?)`).run(cid, rubricId, c.name, c.desc, c.max, idx + 1);
+    }
 
     // Seed submitted evaluations + 1 draft for live Overall (1st/2nd/3rd) & Track Winners demo (each criterion max 10, total 60)
     const evalRows = [
@@ -336,13 +351,13 @@ export function seedDatabase({ force = false } = {}) {
     for (const ev of evalRows) {
       const eid = newId();
       const total = ev.scores.reduce((a, b) => a + b, 0);
-      db.prepare(
+      await db.prepare(
         `INSERT INTO evaluations (id, event_id, judge_id, team_id, rubric_version_id, round_name, status, total_score, overall_feedback, is_locked, submitted_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'Final Evaluation', ?, ?, ?, ?, ?, ?)`
       ).run(eid, eventId, ev.judge, teamIds[ev.team], rubricId, ev.status, total, ev.fb, ev.status === 'submitted' ? 1 : 0, ev.status === 'submitted' ? ts : null, ts);
-      ev.scores.forEach((m, i) => {
-        db.prepare(`INSERT INTO evaluation_scores (id, evaluation_id, criterion_id, marks, comment) VALUES (?, ?, ?, ?, '')`).run(newId(), eid, critIds[i], m);
-      });
+      for (let i = 0; i < ev.scores.length; i++) {
+        await db.prepare(`INSERT INTO evaluation_scores (id, evaluation_id, criterion_id, marks, comment) VALUES (?, ?, ?, ?, '')`).run(newId(), eid, critIds[i], ev.scores[i]);
+      }
     }
 
     // 8. Volunteers (standalone — Departments & Tasks removed per scope change)
@@ -352,14 +367,15 @@ export function seedDatabase({ force = false } = {}) {
       { group: 'PR & Helpdesk', name: 'Samar Kapoor', resp: 'Judge Escort & Helpdesk', shift: 'Day Shift (09:00–17:00)', sup: 'Karan Bedi', att: 'scheduled', ec: '+91 98111 22003' },
       { group: 'Coordination', name: 'Tanya Bhatia', resp: 'Volunteer Attendance Desk', shift: 'Night Shift (16:00–00:00)', sup: 'Ishita Bhatia', att: 'scheduled', ec: '+91 98111 22004' },
     ];
-    volDefs.forEach((v, i) => {
-      db.prepare(
+    for (let i = 0; i < volDefs.length; i++) {
+      const v = volDefs[i];
+      await db.prepare(
         `INSERT INTO volunteers (id, event_id, volunteer_code, team_group, full_name, responsibility, shift_label, supervisor, attendance_status, emergency_contact)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(newId(), eventId, `CZ-VL-${String(i + 1).padStart(3, '0')}`, v.group, v.name, v.resp, v.shift, v.sup, v.att, v.ec);
-    });
+    }
 
-    // 10. Event Schedule (PDF Page 8)
+    // 10. Event Schedule
     const schedDefs = [
       ['Registration & QR Check-in', 'Operations', 'Block A Atrium', 'Day 1', '2027-02-20T02:30:00.000Z', '2027-02-20T04:00:00.000Z', 'Team verification, kit distribution and team-wise lab allocation.'],
       ['Opening Ceremony', 'Ceremony', 'Main Auditorium', 'Day 1', '2027-02-20T04:00:00.000Z', '2027-02-20T05:00:00.000Z', 'Keynote, rules briefing and problem statement reveal.'],
@@ -371,22 +387,22 @@ export function seedDatabase({ force = false } = {}) {
       ['Prize Distribution & Closing', 'Ceremony', 'Main Auditorium', 'Day 2', '2027-02-21T08:00:00.000Z', '2027-02-21T09:30:00.000Z', 'Winner announcement, certificates and closing vote of thanks.'],
     ];
     for (const s of schedDefs) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO schedule_items (id, event_id, title, category, venue, day_label, starts_at, ends_at, description)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(newId(), eventId, ...s);
     }
 
-    // 11. Incidents & Announcements (Inventory, Finance, Hospitality & Accommodation removed per scope change)
-    db.prepare(`INSERT INTO incidents (id, event_id, title, category, severity, location, description, owner, status, reported_by, reported_at, updated_at) VALUES (?, ?, 'Intermittent Wi-Fi packet loss on Row 4', 'Network', 'high', 'LAB-04 (Block B)', 'Two teams reported brief disconnects near window seats. IT Cell inspecting AP-B14.', 'Devansh Joshi', 'investigating', 'Kabir Mehta', ?, ?)`).run(newId(), eventId, ts, ts);
-    db.prepare(`INSERT INTO incidents (id, event_id, title, category, severity, location, description, owner, status, reported_by, reported_at, updated_at) VALUES (?, ?, 'Participant requested ice pack for mild sprain', 'Medical', 'medium', 'Block B Lobby', 'Checked out via coordinator movement log (Reason: Medical). Campus nurse notified.', 'Medical Desk', 'open', 'Kabir Mehta', ?, ?)`).run(newId(), eventId, ts, ts);
+    // 11. Incidents & Announcements
+    await db.prepare(`INSERT INTO incidents (id, event_id, title, category, severity, location, description, owner, status, reported_by, reported_at, updated_at) VALUES (?, ?, 'Intermittent Wi-Fi packet loss on Row 4', 'Network', 'high', 'LAB-04 (Block B)', 'Two teams reported brief disconnects near window seats. IT Cell inspecting AP-B14.', 'Devansh Joshi', 'investigating', 'Kabir Mehta', ?, ?)`).run(newId(), eventId, ts, ts);
+    await db.prepare(`INSERT INTO incidents (id, event_id, title, category, severity, location, description, owner, status, reported_by, reported_at, updated_at) VALUES (?, ?, 'Participant requested ice pack for mild sprain', 'Medical', 'medium', 'Block B Lobby', 'Checked out via coordinator movement log (Reason: Medical). Campus nurse notified.', 'Medical Desk', 'open', 'Kabir Mehta', ?, ?)`).run(newId(), eventId, ts, ts);
 
-    db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Welcome to SHASTRA 2027 — Mind Over Weapon', 'All participants must complete QR check-in at Block A Atrium. Lab assignments are team-wise; keep your digital slip handy.', 'all', 'important', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
-    db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Coordinator Reminder: Lab-Only IN/OUT Policy', 'Record every participant exit with a reason (Refreshment, Washroom, Medical, Personal, Other) and mark IN immediately upon return.', 'coordinators', 'urgent', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
-    db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Judge Briefing at 09:30 AM (Day 2)', 'Evaluation uses Standard Rubric v1 (6 criteria × 10 max marks = 60 total across all 6 tracks). Final submissions lock immediately; contact Event Admin for approved corrections.', 'judges', 'normal', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
+    await db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Welcome to SHASTRA 2027 — Mind Over Weapon', 'All participants must complete QR check-in at Block A Atrium. Lab assignments are team-wise; keep your digital slip handy.', 'all', 'important', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
+    await db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Coordinator Reminder: Lab-Only IN/OUT Policy', 'Record every participant exit with a reason (Refreshment, Washroom, Medical, Personal, Other) and mark IN immediately upon return.', 'coordinators', 'urgent', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
+    await db.prepare(`INSERT INTO announcements (id, event_id, title, message, audience, priority, created_by, created_at) VALUES (?, ?, 'Judge Briefing at 09:30 AM (Day 2)', 'Evaluation uses Standard Rubric v1 (6 criteria × 10 max marks = 60 total across all 6 tracks). Final submissions lock immediately; contact Event Admin for approved corrections.', 'judges', 'normal', 'Manish Sharma', ?)`).run(newId(), eventId, ts);
 
     // 15. Initial Audit Entry
-    db.prepare(`INSERT INTO audit_logs (id, event_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, reason, recorded_at) VALUES (?, ?, ?, 'System', 'system', 'system.seeded', 'event', ?, 'Sample SHASTRA 2027 operational dataset loaded for preview (replace before production).', ?)`).run(newId(), eventId, users.admin.id, eventId, ts);
+    await db.prepare(`INSERT INTO audit_logs (id, event_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, reason, recorded_at) VALUES (?, ?, ?, 'System', 'system', 'system.seeded', 'event', ?, 'Sample SHASTRA 2027 operational dataset loaded for preview (replace before production).', ?)`).run(newId(), eventId, users.admin.id, eventId, ts);
   });
 
   return { seeded: true };
@@ -395,6 +411,7 @@ export function seedDatabase({ force = false } = {}) {
 // Allow CLI execution: node apps/api/src/seed.mjs --force
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const force = process.argv.includes('--force');
-  const res = seedDatabase({ force });
+  const res = await seedDatabase({ force });
   console.log('Seed result:', res);
+  await closeDb();
 }

@@ -38,7 +38,7 @@ async function login(email, password) {
 }
 
 before(async () => {
-  seedDatabase({ force: true });
+  await seedDatabase({ force: true });
   server = createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -339,12 +339,12 @@ test('Participant venue-only access, disabled Realtime, pagination & health metr
   });
   assert.equal(userRes.status, 201);
   const { db, getActiveEventId } = await import('../src/db.mjs');
-  const eventId = getActiveEventId();
-  const teamRow = db.prepare(`SELECT id FROM teams WHERE event_id = ? AND team_code = 'SH27-T008'`).get(eventId);
+  const eventId = await getActiveEventId();
+  const teamRow = await db.prepare(`SELECT id FROM teams WHERE event_id = ? AND team_code = 'SH27-T008'`).get(eventId);
   const partId = `unassigned-part-${Date.now()}`;
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO participants (id, event_id, user_id, registration_code, full_name, email, verified, checked_in, movement_state, qr_token, created_at) VALUES (?, ?, ?, ?, 'Unassigned User', ?, 1, 0, 'NOT_CHECKED_IN', ?, ?)`).run(partId, eventId, userRes.json.id, `SH27-TU${Date.now().toString().slice(-4)}`, tempEmail, `QR-TU-${Date.now()}`, now);
-  db.prepare(`INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, 1, 1, ?)`).run(`tm-${Date.now()}`, teamRow.id, partId, now);
+  await db.prepare(`INSERT INTO participants (id, event_id, user_id, registration_code, full_name, email, verified, checked_in, movement_state, qr_token, created_at) VALUES (?, ?, ?, ?, 'Unassigned User', ?, 1, 0, 'NOT_CHECKED_IN', ?, ?)`).run(partId, eventId, userRes.json.id, `SH27-TU${Date.now().toString().slice(-4)}`, tempEmail, `QR-TU-${Date.now()}`, now);
+  await db.prepare(`INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, 1, 1, ?)`).run(`tm-${Date.now()}`, teamRow.id, partId, now);
 
   const uToken = await login(tempEmail, 'Password123');
   const noVenue = await req('/api/v1/my/venue', { token: uToken });
@@ -352,4 +352,23 @@ test('Participant venue-only access, disabled Realtime, pagination & health metr
   assert.equal(noVenue.json.assigned, false);
   assert.equal(noVenue.json.message, 'Venue not assigned yet');
   assert.equal(noVenue.json.venue, null);
+});
+
+test('PostgreSQL placeholder converter and in-memory TTL cache', async () => {
+  const { toPgPlaceholders } = await import('../src/db-sql-util.mjs');
+  assert.equal(
+    toPgPlaceholders(`SELECT * FROM users WHERE email = ? AND note = 'why?' AND status = ?`),
+    `SELECT * FROM users WHERE email = $1 AND note = 'why?' AND status = $2`
+  );
+  assert.equal(
+    toPgPlaceholders(`INSERT INTO t VALUES (?, 'it''s?', ?)`),
+    `INSERT INTO t VALUES ($1, 'it''s?', $2)`
+  );
+
+  const { cacheGet, cacheSet, cacheInvalidatePrefix, cacheClear } = await import('../src/cache.mjs');
+  cacheClear();
+  cacheSet('venue:u1:e1', { ok: true }, 5000);
+  assert.deepEqual(cacheGet('venue:u1:e1'), { ok: true });
+  cacheInvalidatePrefix('venue:');
+  assert.equal(cacheGet('venue:u1:e1'), undefined);
 });

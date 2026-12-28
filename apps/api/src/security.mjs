@@ -26,13 +26,13 @@ export function hashToken(token) {
   return crypto.createHmac('sha256', CONFIG.sessionSecret).update(token).digest('hex');
 }
 
-export function createSession(userId, req) {
+export async function createSession(userId, req) {
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashToken(rawToken);
   const id = newId();
   const createdAt = nowIsoUtc();
   const expiresAt = new Date(Date.now() + CONFIG.sessionTtlMs).toISOString();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO sessions (id, user_id, token_hash, expires_at, ip_address, user_agent, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -47,9 +47,9 @@ export function createSession(userId, req) {
   return { rawToken, expiresAt };
 }
 
-export function revokeSession(rawToken) {
+export async function revokeSession(rawToken) {
   if (!rawToken) return;
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+  await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
 }
 
 export function parseCookies(cookieHeader) {
@@ -74,11 +74,11 @@ export function extractToken(req) {
   return null;
 }
 
-export function getAuthUser(req) {
+export async function getAuthUser(req) {
   const rawToken = extractToken(req);
   if (!rawToken) return null;
   const tokenHash = hashToken(rawToken);
-  const row = db
+  const row = await db
     .prepare(
       `SELECT s.id AS session_id, s.expires_at,
               u.id, u.email, u.full_name, u.phone, u.role_code, u.is_active, u.mfa_enabled
@@ -89,7 +89,7 @@ export function getAuthUser(req) {
     .get(tokenHash);
   if (!row || !row.is_active) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
     return null;
   }
   return {
@@ -157,8 +157,8 @@ export function isAdmin(user) {
 /**
  * Returns the coordinator's active or all assigned labs for scoping.
  */
-export function getCoordinatorAssignments(userId, eventId) {
-  return db
+export async function getCoordinatorAssignments(userId, eventId) {
+  return await db
     .prepare(
       `SELECT ca.*, l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.seat_capacity
        FROM coordinator_lab_assignments ca
@@ -172,17 +172,19 @@ export function getCoordinatorAssignments(userId, eventId) {
 /**
  * Returns the judge profile & assigned lab/team IDs for scoping.
  */
-export function getJudgeScope(userId, eventId) {
-  const judge = db.prepare('SELECT * FROM judges WHERE event_id = ? AND user_id = ?').get(eventId, userId);
+export async function getJudgeScope(userId, eventId) {
+  const judge = await db.prepare('SELECT * FROM judges WHERE event_id = ? AND user_id = ?').get(eventId, userId);
   if (!judge) return null;
-  const labs = db
-    .prepare('SELECT lab_id FROM judge_lab_assignments WHERE event_id = ? AND judge_id = ?')
-    .all(eventId, judge.id)
-    .map((r) => r.lab_id);
-  const teams = db
-    .prepare('SELECT team_id FROM judge_team_assignments WHERE event_id = ? AND judge_id = ?')
-    .all(eventId, judge.id)
-    .map((r) => r.team_id);
+  const labs = (
+    await db
+      .prepare('SELECT lab_id FROM judge_lab_assignments WHERE event_id = ? AND judge_id = ?')
+      .all(eventId, judge.id)
+  ).map((r) => r.lab_id);
+  const teams = (
+    await db
+      .prepare('SELECT team_id FROM judge_team_assignments WHERE event_id = ? AND judge_id = ?')
+      .all(eventId, judge.id)
+  ).map((r) => r.team_id);
   return { judge, labIds: new Set(labs), teamIds: new Set(teams) };
 }
 

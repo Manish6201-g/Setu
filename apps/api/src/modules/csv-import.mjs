@@ -85,7 +85,7 @@ function parseBoolLeader(val) {
  * Validates CSV rows, detects duplicates inside the CSV and existing records in the DB.
  * Matching priority: external_registration_id -> registration_code -> email (lower-cased).
  */
-export function analyzeCsvImport(csvText, eventId) {
+export async function analyzeCsvImport(csvText, eventId) {
   const { headers, dataRows } = parseCsv(csvText);
   if (dataRows.length > 2000) {
     throw new HttpError(400, 'Maximum 2,000 rows per CSV import batch.');
@@ -111,14 +111,14 @@ export function analyzeCsvImport(csvText, eventId) {
   const existingByExt = new Map();
   const existingByReg = new Map();
   const existingByEmail = new Map();
-  for (const p of db.prepare('SELECT id, registration_code, external_registration_id, email FROM participants WHERE event_id = ?').all(eventId)) {
+  for (const p of await db.prepare('SELECT id, registration_code, external_registration_id, email FROM participants WHERE event_id = ?').all(eventId)) {
     if (p.external_registration_id) existingByExt.set(p.external_registration_id.toLowerCase(), p);
     if (p.registration_code) existingByReg.set(p.registration_code.toLowerCase(), p);
     if (p.email) existingByEmail.set(p.email.toLowerCase(), p);
   }
 
   const existingTeams = new Map();
-  for (const t of db.prepare('SELECT id, name, team_code FROM teams WHERE event_id = ?').all(eventId)) {
+  for (const t of await db.prepare('SELECT id, name, team_code FROM teams WHERE event_id = ?').all(eventId)) {
     existingTeams.set(t.name.toLowerCase(), t);
   }
 
@@ -271,26 +271,26 @@ export function registerCsvImportRoutes(router) {
   // Step 1: Validate CSV and return dry-run preview (no DB writes!)
   router.post('/api/v1/participants/import/preview', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const csvText = String(req.body?.csvText || '');
     if (!csvText.trim()) throw new HttpError(400, 'Please upload or paste a CSV file.');
-    return analyzeCsvImport(csvText, eventId);
+    return await analyzeCsvImport(csvText, eventId);
   });
 
   // Step 2: Confirm & commit valid rows transactionally (idempotent re-imports!)
   router.post('/api/v1/participants/import/confirm', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const csvText = String(req.body?.csvText || '');
     if (!csvText.trim()) throw new HttpError(400, 'CSV content is required to confirm import.');
 
-    const analysis = analyzeCsvImport(csvText, eventId);
+    const analysis = await analyzeCsvImport(csvText, eventId);
     const validRows = analysis.rows.filter((r) => r.action === 'create' || r.action === 'update');
     if (validRows.length === 0) {
       throw new HttpError(400, 'No valid rows to import. Fix validation errors and retry.');
     }
 
-    const stats = runTx(() => {
+    const stats = await runTx(async () => {
       const ts = nowIsoUtc();
       let created = 0;
       let updated = 0;
@@ -298,14 +298,14 @@ export function registerCsvImportRoutes(router) {
       let warnings = [];
 
       const findTeam = db.prepare('SELECT * FROM teams WHERE event_id = ? AND LOWER(name) = LOWER(?)');
-      const getNextPSeq = () => db.prepare('SELECT COUNT(*) AS c FROM participants WHERE event_id = ?').get(eventId).c + 101;
-      const getNextTSeq = () => db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId).c + 1;
+      const getNextPSeq = async () => (await db.prepare('SELECT COUNT(*) AS c FROM participants WHERE event_id = ?').get(eventId)).c + 101;
+      const getNextTSeq = async () => (await db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId)).c + 1;
 
       for (const r of validRows) {
         let participantId = r.matchedParticipantId || null;
 
         if (r.action === 'update' && participantId) {
-          db.prepare(
+          await db.prepare(
             `UPDATE participants
              SET external_registration_id = COALESCE(?, external_registration_id),
                  full_name = ?, email = ?, phone = COALESCE(?, phone),
@@ -318,14 +318,13 @@ export function registerCsvImportRoutes(router) {
           participantId = newId();
           const regCode = r.externalId && /^SH27-/i.test(r.externalId)
             ? r.externalId.toUpperCase()
-            : `SH27-P${String(getNextPSeq()).padStart(4, '0')}`;
-          // Ensure registration_code uniqueness even on collisions
-          const finalRegCode = db.prepare('SELECT id FROM participants WHERE registration_code = ?').get(regCode)
-            ? `SH27-P${String(getNextPSeq()).padStart(4, '0')}-${newId().slice(0, 3).toUpperCase()}`
+            : `SH27-P${String(await getNextPSeq()).padStart(4, '0')}`;
+          const finalRegCode = await db.prepare('SELECT id FROM participants WHERE registration_code = ?').get(regCode)
+            ? `SH27-P${String(await getNextPSeq()).padStart(4, '0')}-${newId().slice(0, 3).toUpperCase()}`
             : regCode;
           const qrToken = `SH27:${finalRegCode}:${newId().slice(0, 8).toUpperCase()}`;
 
-          db.prepare(
+          await db.prepare(
             `INSERT INTO participants
               (id, event_id, external_registration_id, registration_code, full_name, email, phone, college, branch, year_of_study, verified, checked_in, movement_state, qr_token, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'NOT_CHECKED_IN', ?, ?)`
@@ -336,13 +335,12 @@ export function registerCsvImportRoutes(router) {
           created++;
         }
 
-        // Link team idempotently if team_name is provided
         if (r.teamName) {
-          let team = findTeam.get(eventId, r.teamName);
+          let team = await findTeam.get(eventId, r.teamName);
           if (!team) {
             const teamId = newId();
-            const teamCode = `SH27-T${String(getNextTSeq()).padStart(3, '0')}`;
-            db.prepare(
+            const teamCode = `SH27-T${String(await getNextTSeq()).padStart(3, '0')}`;
+            await db.prepare(
               `INSERT INTO teams (id, event_id, team_code, name, track, submission_status, created_at)
                VALUES (?, ?, ?, ?, ?, 'draft', ?)`
             ).run(teamId, eventId, teamCode, r.teamName, r.track, ts);
@@ -350,27 +348,26 @@ export function registerCsvImportRoutes(router) {
             teamsCreated++;
           }
 
-          const existingLink = db.prepare('SELECT id FROM team_members WHERE team_id = ? AND participant_id = ?').get(team.id, participantId);
+          const existingLink = await db.prepare('SELECT id FROM team_members WHERE team_id = ? AND participant_id = ?').get(team.id, participantId);
           if (!existingLink) {
-            // Check capacity if this team is already allocated to a lab
-            const activeAlloc = db.prepare('SELECT * FROM lab_allocations WHERE team_id = ? AND is_active = 1').get(team.id);
+            const activeAlloc = await db.prepare('SELECT * FROM lab_allocations WHERE team_id = ? AND is_active = 1').get(team.id);
             if (activeAlloc) {
-              const lab = db.prepare('SELECT * FROM labs WHERE id = ?').get(activeAlloc.lab_id);
-              const usedSeats = db.prepare('SELECT COALESCE(SUM(seats_used),0) AS s FROM lab_allocations WHERE lab_id = ? AND is_active = 1').get(lab.id).s;
+              const lab = await db.prepare('SELECT * FROM labs WHERE id = ?').get(activeAlloc.lab_id);
+              const usedSeats = (await db.prepare('SELECT COALESCE(SUM(seats_used),0) AS s FROM lab_allocations WHERE lab_id = ? AND is_active = 1').get(lab.id)).s;
               if (usedSeats + 1 > lab.seat_capacity) {
                 warnings.push(`Row ${r.rowNum} (${r.fullName}): team '${team.name}' lab ${lab.code} is full; member imported without lab seat.`);
               } else {
-                db.prepare('UPDATE lab_allocations SET seats_used = seats_used + 1 WHERE id = ?').run(activeAlloc.id);
-                db.prepare('INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, ?, 1, ?)').run(newId(), team.id, participantId, r.isLeader ? 1 : 0, ts);
+                await db.prepare('UPDATE lab_allocations SET seats_used = seats_used + 1 WHERE id = ?').run(activeAlloc.id);
+                await db.prepare('INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, ?, 1, ?)').run(newId(), team.id, participantId, r.isLeader ? 1 : 0, ts);
               }
             } else {
-              db.prepare('INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, ?, 1, ?)').run(newId(), team.id, participantId, r.isLeader ? 1 : 0, ts);
+              await db.prepare('INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, ?, 1, ?)').run(newId(), team.id, participantId, r.isLeader ? 1 : 0, ts);
             }
           }
         }
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'participants.csv_imported',

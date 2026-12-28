@@ -7,7 +7,7 @@ export function registerReportRoutes(router) {
   // Audit logs (Admin only)
   router.get('/api/v1/audit-logs', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const action = (req.query?.action || '').trim();
     let sql = 'SELECT * FROM audit_logs WHERE event_id = ?';
     const params = [eventId];
@@ -16,20 +16,20 @@ export function registerReportRoutes(router) {
       params.push(`%${action}%`);
     }
     sql += ' ORDER BY recorded_at DESC LIMIT 200';
-    return { logs: db.prepare(sql).all(...params) };
+    return { logs: await db.prepare(sql).all(...params) };
   });
 
   // CSV Exports (formula-injection safe!)
   router.get('/api/v1/reports/export/:type', async (req, res) => {
     requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const type = req.params.type;
     let headers = [];
     let rows = [];
 
     if (type === 'participants') {
       headers = ['Registration Code', 'Full Name', 'Email', 'Phone', 'College', 'Team', 'Lab', 'Verified', 'Checked In', 'Movement State', 'Check-in Time (IST)'];
-      const data = db.prepare(`
+      const data = await db.prepare(`
         SELECT p.*, t.name AS team_name, l.code AS lab_code
         FROM participants p
         LEFT JOIN team_members tm ON tm.participant_id = p.id AND tm.is_active = 1
@@ -45,7 +45,7 @@ export function registerReportRoutes(router) {
       ]);
     } else if (type === 'movements') {
       headers = ['Recorded At (IST)', 'Recorded At (UTC)', 'Participant', 'Reg Code', 'Team', 'Lab', 'Direction', 'Reason', 'Remarks', 'Actor', 'Correction'];
-      const data = db.prepare(`
+      const data = await db.prepare(`
         SELECT m.*, p.full_name, p.registration_code, t.name AS team_name, l.code AS lab_code
         FROM movement_logs m
         JOIN participants p ON p.id = m.participant_id
@@ -60,7 +60,7 @@ export function registerReportRoutes(router) {
       ]);
     } else if (type === 'evaluations') {
       headers = ['Team Code', 'Team Name', 'Track', 'Project Title', 'Judge Code', 'Judge Name', 'Status', 'Total Score', 'Rubric Version', 'Submitted At (IST)', 'Feedback'];
-      const data = db.prepare(`
+      const data = await db.prepare(`
         SELECT e.*, t.team_code, t.name AS team_name, t.track, t.project_title,
           j.judge_code, u.full_name AS judge_name, rv.version AS rubric_version
         FROM evaluations e
@@ -77,7 +77,7 @@ export function registerReportRoutes(router) {
       ]);
     } else if (type === 'labs') {
       headers = ['Lab Code', 'Lab Name', 'Building', 'Floor', 'Seat Capacity', 'Allocated Seats', 'Available Seats', 'Teams', 'IN Now', 'OUT Now', 'Status'];
-      const data = db.prepare(`
+      const data = await db.prepare(`
         SELECT l.*,
           COALESCE((SELECT SUM(la.seats_used) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS allocated_seats,
           COALESCE((SELECT COUNT(*) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS teams_count,
@@ -91,7 +91,7 @@ export function registerReportRoutes(router) {
       ]);
     } else if (type === 'winners') {
       headers = ['Category', 'Award / Track', 'Team Code', 'Team Name', 'Project Title', 'Judges', 'Avg Score', 'Weighted Avg'];
-      const evalRows = db.prepare(`
+      const evalRows = await db.prepare(`
         SELECT e.team_id, e.total_score, j.weight AS judge_weight,
           t.team_code, t.name AS team_name, t.track, t.project_title
         FROM evaluations e

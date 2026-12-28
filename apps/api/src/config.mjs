@@ -30,6 +30,8 @@ export const CONFIG = {
   port: Number(process.env.PORT || 8080),
   host: process.env.HOST || '0.0.0.0',
   dbPath: path.resolve(ROOT_DIR, process.env.DB_PATH || './data/shasthra.sqlite'),
+  databaseUrl: (process.env.DATABASE_URL || '').trim(),
+  pgPoolMax: Number(process.env.PG_POOL_MAX || 10),
   corsOrigin: process.env.CORS_ORIGIN || '',
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   seedOnEmpty: process.env.SEED_ON_EMPTY !== 'false',

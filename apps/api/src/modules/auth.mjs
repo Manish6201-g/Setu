@@ -17,7 +17,7 @@ import { asEmail, asString } from '../validation.mjs';
 import { ADMIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 
-function buildUserProfile(user, eventId) {
+async function buildUserProfile(user, eventId) {
   const base = {
     id: user.id,
     email: user.email,
@@ -27,16 +27,16 @@ function buildUserProfile(user, eventId) {
     mfaEnabled: user.mfaEnabled,
   };
   if (user.role === 'lab_coordinator' && eventId) {
-    base.coordinatorAssignments = getCoordinatorAssignments(user.id, eventId);
+    base.coordinatorAssignments = await getCoordinatorAssignments(user.id, eventId);
   }
   if (user.role === 'judge' && eventId) {
-    const scope = getJudgeScope(user.id, eventId);
+    const scope = await getJudgeScope(user.id, eventId);
     base.judgeProfile = scope?.judge || null;
   }
   if (['participant', 'team_leader'].includes(user.role) && eventId) {
-    base.participant = db
+    base.participant = (await db
       .prepare('SELECT id, registration_code, checked_in, movement_state, qr_token FROM participants WHERE user_id = ? AND event_id = ?')
-      .get(user.id, eventId) || null;
+      .get(user.id, eventId)) || null;
   }
   return base;
 }
@@ -48,18 +48,18 @@ export function registerAuthRoutes(router) {
     const email = asEmail(req.body?.email);
     const password = asString(req.body?.password, 'Password', { required: true, min: 4, max: 128 });
 
-    const row = db
+    const row = await db
       .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
       .get(email);
     if (!row || !row.is_active || !verifyPassword(password, row.password_hash)) {
       throw new HttpError(401, 'Invalid email or password');
     }
 
-    const { rawToken, expiresAt } = createSession(row.id, req);
-    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIsoUtc(), row.id);
+    const { rawToken, expiresAt } = await createSession(row.id, req);
+    await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIsoUtc(), row.id);
     setSessionCookie(res, rawToken, expiresAt);
 
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const userObj = {
       id: row.id,
       email: row.email,
@@ -68,7 +68,7 @@ export function registerAuthRoutes(router) {
       role: row.role_code,
       mfaEnabled: Boolean(row.mfa_enabled),
     };
-    logAudit({
+    await logAudit({
       eventId,
       actor: userObj,
       action: 'auth.login',
@@ -76,7 +76,7 @@ export function registerAuthRoutes(router) {
       entityId: row.id,
     });
     return {
-      user: buildUserProfile(userObj, eventId),
+      user: await buildUserProfile(userObj, eventId),
       token: rawToken,
       expiresAt,
     };
@@ -87,7 +87,7 @@ export function registerAuthRoutes(router) {
 
   router.post('/api/v1/auth/logout', async (req, res) => {
     if (req.user?.rawToken) {
-      revokeSession(req.user.rawToken);
+      await revokeSession(req.user.rawToken);
     }
     clearSessionCookie(res);
     return { ok: true };
@@ -95,14 +95,14 @@ export function registerAuthRoutes(router) {
 
   router.get('/api/v1/auth/me', async (req) => {
     const user = requireAuth(req);
-    const eventId = getEventIdFromReq(req);
-    return { user: buildUserProfile(user, eventId) };
+    const eventId = await getEventIdFromReq(req);
+    return { user: await buildUserProfile(user, eventId) };
   });
 
   // Admin: list users
   router.get('/api/v1/users', async (req) => {
     requireRoles(req, ADMIN_ROLES);
-    const users = db
+    const users = await db
       .prepare(
         `SELECT id, email, full_name, phone, role_code, is_active, mfa_enabled, last_login_at, created_at
          FROM users ORDER BY created_at DESC LIMIT 500`
@@ -114,27 +114,27 @@ export function registerAuthRoutes(router) {
   // Admin: create staff / coordinator / judge user account
   router.post('/api/v1/users', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
+    const eventId = await getEventIdFromReq(req);
     const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
     const email = asEmail(req.body?.email);
     const password = asString(req.body?.password, 'Password', { required: true, min: 8, max: 128 });
     const phone = asString(req.body?.phone, 'Phone', { max: 30 });
     const roleCode = asString(req.body?.roleCode, 'Role', { required: true, max: 50 });
 
-    const exists = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+    const exists = await db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
     if (exists) throw new HttpError(409, 'Email already in use');
 
     const userId = newId();
     const ts = nowIsoUtc();
-    runTx(() => {
-      db.prepare(
+    await runTx(async () => {
+      await db.prepare(
         `INSERT INTO users (id, email, password_hash, full_name, phone, role_code, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(userId, email, hashPassword(password), fullName, phone, roleCode, ts, ts);
 
       if (roleCode === 'judge' && eventId) {
-        const jCount = db.prepare('SELECT COUNT(*) AS c FROM judges WHERE event_id = ?').get(eventId).c;
-        db.prepare(
+        const jCount = (await db.prepare('SELECT COUNT(*) AS c FROM judges WHERE event_id = ?').get(eventId)).c;
+        await db.prepare(
           `INSERT INTO judges (id, event_id, user_id, judge_code, organisation, expertise, weight)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(
@@ -148,7 +148,7 @@ export function registerAuthRoutes(router) {
         );
       }
 
-      logAudit({
+      await logAudit({
         eventId,
         actor,
         action: 'user.created',
@@ -164,19 +164,19 @@ export function registerAuthRoutes(router) {
   // Admin: toggle active status or change role
   router.patch('/api/v1/users/:id', async (req) => {
     const actor = requireRoles(req, ADMIN_ROLES);
-    const eventId = getEventIdFromReq(req);
-    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+    const eventId = await getEventIdFromReq(req);
+    const target = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!target) throw new HttpError(404, 'User not found');
 
     const isActive = req.body?.isActive != null ? (req.body.isActive ? 1 : 0) : target.is_active;
     const roleCode = req.body?.roleCode ? asString(req.body.roleCode, 'Role', { required: true }) : target.role_code;
-    db.prepare('UPDATE users SET is_active = ?, role_code = ?, updated_at = ? WHERE id = ?').run(
+    await db.prepare('UPDATE users SET is_active = ?, role_code = ?, updated_at = ? WHERE id = ?').run(
       isActive,
       roleCode,
       nowIsoUtc(),
       target.id
     );
-    logAudit({
+    await logAudit({
       eventId,
       actor,
       action: 'user.updated',
