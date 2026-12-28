@@ -91,7 +91,7 @@ export async function seedDatabase({ force = false } = {}) {
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
     );
     for (const u of Object.values(users)) {
-      await insertUser.run(u.id, u.email, hashPassword(u.pw), u.name, u.phone, u.role, u.role === 'super_admin' ? 1 : 0, ts, ts);
+      await insertUser.run(u.id, u.email, hashPassword(u.pw), u.name, u.phone, u.role, 0, ts, ts);
     }
 
     // 3. Labs (sample university labs — flagged as pending university confirmation)

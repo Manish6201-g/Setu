@@ -21,7 +21,7 @@ import {
   corbelHeatmap,
   corbelDonut,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=4';
+import { renderAdminOpsSection } from './admin-ops.js?v=5';
 
 export const ADMIN_NAV = [
   {

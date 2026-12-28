@@ -3,14 +3,6 @@ import { esc, fmtIst, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Event Admin', desc: 'Command Centre & Operations', email: 'admin@shasthra.in', pw: 'Admin@2027' },
-  { label: 'Coordinator (Lab 04)', desc: 'Lab-only IN/OUT & QR Desk', email: 'coord.lab04@shasthra.in', pw: 'Coord@2027' },
-  { label: 'Judge', desc: 'Assigned Teams & 6×10 Rubric', email: 'judge.arjun@shasthra.in', pw: 'Judge@2027' },
-  { label: 'Participant', desc: 'My Assigned Venue Slip', email: 'aarav@team.shasthra.in', pw: 'Part@2027' },
-  { label: 'Check-in Desk', desc: 'Verify & Team-wise Allocation', email: 'checkin@shasthra.in', pw: 'Checkin@2027' },
-];
-
 const JOURNEY_STEPS = [
   {
     n: 1,
@@ -1106,7 +1098,7 @@ export function renderLoginPage(container, { onBack, onLoggedIn }) {
           <form id="login-form" class="stack-sm">
             <div class="field">
               <label for="login-email">Email address</label>
-              <input id="login-email" name="email" type="email" class="input" autocomplete="email" required placeholder="you@shasthra.in" />
+              <input id="login-email" name="email" type="email" class="input" autocomplete="email" required placeholder="you@example.com" />
             </div>
             <div class="field">
               <label for="login-password">Password</label>
@@ -1115,21 +1107,6 @@ export function renderLoginPage(container, { onBack, onLoggedIn }) {
             <div id="login-error" class="alert alert-red" hidden></div>
             <button type="submit" class="btn btn-primary btn-lg btn-block" id="login-submit-btn">Sign In</button>
           </form>
-
-          <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--border)">
-            <div class="row-between">
-              <span style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted)">Quick Demo Accounts (Seeded)</span>
-              ${badge('Preview', 'amber')}
-            </div>
-            <div class="demo-grid">
-              ${DEMO_ACCOUNTS.map((a, i) => `
-                <button type="button" class="demo-btn" data-demo="${i}">
-                  <strong>${esc(a.label)}</strong>
-                  <span>${esc(a.desc)}</span>
-                </button>
-              `).join('')}
-            </div>
-          </div>
         </div>
       </main>
     </div>
@@ -1161,13 +1138,5 @@ export function renderLoginPage(container, { onBack, onLoggedIn }) {
   container.querySelector('#login-form').addEventListener('submit', (e) => {
     e.preventDefault();
     submitLogin(emailInput.value.trim(), pwInput.value);
-  });
-  container.querySelectorAll('[data-demo]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const acc = DEMO_ACCOUNTS[Number(btn.dataset.demo)];
-      emailInput.value = acc.email;
-      pwInput.value = acc.pw;
-      submitLogin(acc.email, acc.pw);
-    });
   });
 }

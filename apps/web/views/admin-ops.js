@@ -298,14 +298,13 @@ async function renderUsers(el, ctx) {
       </div>
       <div tabindex="0" role="region" aria-label="Users" class="table-wrapper">
         <table class="data-table stack-mobile">
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>MFA</th><th>Status</th><th>Last Login (IST)</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login (IST)</th></tr></thead>
           <tbody>
             ${users.map((u) => `
               <tr>
                 <th scope="row">${esc(u.full_name)}</th>
                 <td data-label="Email">${esc(u.email)}</td>
                 <td data-label="Role">${badge(roleLabel(u.role_code), 'blue')}</td>
-                <td data-label="MFA">${u.mfa_enabled ? badge('Enabled', 'green') : badge('Standard', 'slate')}</td>
                 <td data-label="Status">${u.is_active ? badge('Active', 'green') : badge('Disabled', 'red')}</td>
                 <td data-label="Last Login">${esc(fmtIst(u.last_login_at))}</td>
               </tr>
