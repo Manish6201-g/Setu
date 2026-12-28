@@ -99,6 +99,12 @@ const FAQ_ITEMS = [
   },
 ];
 
+const BIO_WORDS = [
+  'Built', 'for', '1,000+', 'participants', 'across', '24', 'continuous', 'hours', 'of', 'building',
+  '—', 'a', 'calm,', 'role-scoped', 'command', 'platform', 'for', 'teams,', 'lab', 'coordinators,',
+  'judges,', 'and', 'CodeZen', 'leadership.',
+];
+
 let activeCleanup = null;
 
 function teardownLanding() {
@@ -108,17 +114,25 @@ function teardownLanding() {
   }
 }
 
+/* Continuous animated halftone dot-matrix wave + mouse ripple (matches floo.design .rl canvas) */
 function initHalftoneCanvas(canvas, reduced) {
   if (!canvas) return () => {};
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
   let raf = 0;
-  let scrollP = 0;
+  let running = true;
+  let inView = false;
   let w = 0;
   let h = 0;
+  let mx = -999;
+  let my = -999;
+  let scrollP = 0.5;
+  let t = 0;
+
+  const section = canvas.parentElement;
 
   const resize = () => {
-    const rect = canvas.parentElement.getBoundingClientRect();
+    const rect = section.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = Math.max(1, rect.width);
     h = Math.max(1, rect.height);
@@ -133,23 +147,29 @@ function initHalftoneCanvas(canvas, reduced) {
     const gap = 16;
     const cols = Math.ceil(w / gap) + 1;
     const rows = Math.ceil(h / gap) + 1;
-    const cx = w * (0.28 + Math.sin(scrollP * 2.2) * 0.14);
-    const cy = h * (0.48 + Math.cos(scrollP * 1.8) * 0.12);
-    const cx2 = w * (0.76 - Math.sin(scrollP * 1.7) * 0.12);
-    const cy2 = h * 0.34;
-    ctx.fillStyle = '#c8cbd8';
+    const cx1 = w * (0.26 + Math.sin(t * 0.55 + scrollP * 1.4) * 0.16);
+    const cy1 = h * (0.48 + Math.cos(t * 0.42) * 0.14);
+    const cx2 = w * (0.76 - Math.sin(t * 0.48) * 0.14);
+    const cy2 = h * (0.36 + Math.sin(t * 0.36 + scrollP) * 0.14);
 
     for (let r = 0; r < rows; r++) {
       const y = r * gap;
       for (let c = 0; c < cols; c++) {
         const x = c * gap;
-        const d1 = Math.hypot(x - cx, y - cy);
+        const d1 = Math.hypot(x - cx1, y - cy1);
         const d2 = Math.hypot(x - cx2, y - cy2);
-        const wave = Math.max(0, 1 - d1 / (w * 0.42)) + Math.max(0, 0.8 - d2 / (w * 0.36));
-        const pulse = reduced ? 0 : Math.sin(x * 0.015 + y * 0.012 + scrollP * 6) * 0.22;
-        const radius = Math.max(0.7, Math.min(4.6, (wave * 2.6 + pulse) * 1.05));
-        if (wave + pulse < 0.16) continue;
-        ctx.globalAlpha = Math.min(0.68, 0.18 + wave * 0.36);
+        const dm = mx >= 0 ? Math.hypot(x - mx, y - my) : 9999;
+
+        const w1 = Math.max(0, 1 - d1 / (w * 0.4));
+        const w2 = Math.max(0, 0.85 - d2 / (w * 0.35));
+        const cursorBoost = Math.max(0, 1 - dm / 190);
+        const ripple = reduced ? 0 : Math.sin(d1 * 0.025 - t * 2.1) * 0.16 + Math.cos(x * 0.014 + y * 0.011 + t) * 0.1;
+
+        const energy = w1 + w2 + ripple + cursorBoost * 1.1;
+        if (energy < 0.18) continue;
+        const radius = Math.max(0.75, Math.min(5.2, energy * 2.35));
+        ctx.fillStyle = cursorBoost > 0.2 ? '#4c4d61' : '#c6cad8';
+        ctx.globalAlpha = Math.min(0.78, 0.14 + energy * 0.34);
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -158,42 +178,114 @@ function initHalftoneCanvas(canvas, reduced) {
     ctx.globalAlpha = 1;
   };
 
-  const onScroll = () => {
-    if (reduced || raf) return;
-    raf = requestAnimationFrame(() => {
+  const tick = () => {
+    if (!running || !inView || reduced) {
       raf = 0;
-      const rect = canvas.parentElement.getBoundingClientRect();
-      const vh = window.innerHeight || 800;
-      scrollP = Math.min(1.5, Math.max(-0.5, (vh - rect.top) / (vh + rect.height)));
-      draw();
-    });
+      return;
+    }
+    t += 0.022;
+    draw();
+    raf = requestAnimationFrame(tick);
+  };
+
+  const startLoop = () => {
+    if (!raf && inView && !reduced && running) raf = requestAnimationFrame(tick);
+  };
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      inView = entries[0]?.isIntersecting ?? false;
+      if (inView) startLoop();
+      else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    },
+    { threshold: 0.01 }
+  );
+  io.observe(section);
+
+  const onMove = (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const rect = section.getBoundingClientRect();
+    mx = e.clientX - rect.left;
+    my = e.clientY - rect.top;
+  };
+  const onLeave = () => {
+    mx = -999;
+    my = -999;
+  };
+  const onScroll = () => {
+    const rect = section.getBoundingClientRect();
+    const vh = window.innerHeight || 800;
+    scrollP = Math.min(1.5, Math.max(-0.5, (vh - rect.top) / (vh + rect.height)));
+    if (reduced) draw();
   };
 
   resize();
   window.addEventListener('resize', resize, { passive: true });
   window.addEventListener('scroll', onScroll, { passive: true });
+  section.addEventListener('pointermove', onMove);
+  section.addEventListener('pointerleave', onLeave);
+
   return () => {
+    running = false;
     if (raf) cancelAnimationFrame(raf);
+    io.disconnect();
     window.removeEventListener('resize', resize);
     window.removeEventListener('scroll', onScroll);
+    section.removeEventListener('pointermove', onMove);
+    section.removeEventListener('pointerleave', onLeave);
   };
 }
 
-function mountLandingInteractions(root, { tracks, onOpenLogin }) {
+function mountLandingInteractions(root, { onOpenLogin }) {
   teardownLanding();
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cleanups = [];
 
-  // 1. Halftone dot-matrix canvas (mirrors reference .rl dot field)
+  // 1. Live animated halftone dot-matrix wave + mouse ripple
   const dotCanvas = root.querySelector('[data-dot-canvas]');
   cleanups.push(initHalftoneCanvas(dotCanvas, reduced));
 
-  // 2. Scroll-linked hero fade/drift & tilted 3D highlight card
+  // 2. Scroll-linked choreography: hero tilt-out, word-by-word bio reveal, 3D card spring, dark curtain & dock
   const heroCopy = root.querySelector('[data-fd-hero]');
+  const bioEl = root.querySelector('[data-fd-bio]');
+  const bioWords = Array.from(root.querySelectorAll('[data-bio-word]'));
   const tiltCard = root.querySelector('[data-fd-tilt]');
   const bottomDock = root.querySelector('[data-fd-dock]');
+  const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const darkCurtain = root.querySelector('[data-fd-curtain]');
   const floatingCols = Array.from(root.querySelectorAll('[data-float-col]'));
+  const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
+
+  // Pointer tilt override for the 3D showcase card
+  let hoverRx = 0;
+  let hoverRy = 0;
+  if (tiltCard && !reduced) {
+    const onCardMove = (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const r = tiltCard.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      hoverRx = -py * 12;
+      hoverRy = px * 14;
+      tiltCard.style.setProperty('--mx', `${((px + 0.5) * 100).toFixed(1)}%`);
+      tiltCard.style.setProperty('--my', `${((py + 0.5) * 100).toFixed(1)}%`);
+      updateScroll();
+    };
+    const onCardLeave = () => {
+      hoverRx = 0;
+      hoverRy = 0;
+      updateScroll();
+    };
+    tiltCard.addEventListener('pointermove', onCardMove);
+    tiltCard.addEventListener('pointerleave', onCardLeave);
+    cleanups.push(() => {
+      tiltCard.removeEventListener('pointermove', onCardMove);
+      tiltCard.removeEventListener('pointerleave', onCardLeave);
+    });
+  }
 
   let raf = 0;
   const updateScroll = () => {
@@ -205,37 +297,58 @@ function mountLandingInteractions(root, { tracks, onOpenLogin }) {
     const y = window.scrollY || 0;
     const vh = window.innerHeight || 800;
 
+    // Hero subtle depth pullback
     if (!reduced && heroCopy) {
       const p = Math.min(1, y / (vh * 0.85));
-      heroCopy.style.transform = `translate3d(0, ${(-p * 34).toFixed(1)}px, 0) scale(${(1 - p * 0.04).toFixed(3)})`;
-      heroCopy.style.opacity = String(Math.max(0.15, 1 - p * 0.72).toFixed(3));
+      heroCopy.style.transform = `perspective(1200px) translate3d(0, ${(-p * 38).toFixed(1)}px, 0) rotateX(${(p * 6).toFixed(2)}deg) scale(${(1 - p * 0.045).toFixed(3)})`;
+      heroCopy.style.opacity = String(Math.max(0.18, 1 - p * 0.72).toFixed(3));
     }
 
+    // Word-by-word scroll-progress bio highlight (signature floo.design hl-armed effect!)
+    if (bioEl && bioWords.length) {
+      if (reduced) {
+        bioWords.forEach((w) => w.classList.add('is-lit'));
+      } else {
+        const br = bioEl.getBoundingClientRect();
+        const prog = Math.min(1, Math.max(0, (vh * 0.88 - br.top) / (vh * 0.52)));
+        const litCount = Math.round(prog * bioWords.length);
+        bioWords.forEach((w, i) => w.classList.toggle('is-lit', i < litCount));
+      }
+    }
+
+    // 3D showcase card scroll + hover tilt
     if (!reduced && tiltCard) {
       const r = tiltCard.getBoundingClientRect();
       const mid = (vh * 0.5 - (r.top + r.height * 0.5)) / vh;
-      const rx = Math.max(-10, Math.min(12, mid * 14));
-      const ry = Math.max(-12, Math.min(12, 8 - mid * 8));
-      tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(-2.2deg)`;
+      const rx = Math.max(-14, Math.min(14, mid * 12 + hoverRx));
+      const ry = Math.max(-16, Math.min(16, 7 - mid * 7 + hoverRy));
+      tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(-2deg)`;
     }
 
-    // 3D parallax columns in the dark closing curtain
+    // Subtle scroll parallax layered on top of continuous 3D marquee columns in the dark curtain
     if (!reduced && darkCurtain && floatingCols.length) {
       const cr = darkCurtain.getBoundingClientRect();
       const p = Math.min(1.2, Math.max(-0.2, (vh - cr.top) / (vh + cr.height)));
       floatingCols.forEach((col, i) => {
         const dir = i % 2 === 0 ? -1 : 1;
-        const shift = (p - 0.5) * dir * (58 + i * 14);
-        col.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`;
+        col.style.setProperty('--parallax-y', `${((p - 0.5) * dir * (48 + i * 12)).toFixed(1)}px`);
       });
     }
 
-    // Hide floating bottom dock cleanly once the dark finale curtain enters view
+    // Hide floating bottom dock once the dark finale curtain enters view
     if (bottomDock && darkCurtain) {
       const cr = darkCurtain.getBoundingClientRect();
-      const nearEnd = cr.top < vh * 0.88;
-      bottomDock.classList.toggle('is-dimmed', nearEnd);
+      bottomDock.classList.toggle('is-dimmed', cr.top < vh * 0.88);
     }
+
+    // Active section highlight inside floating bottom dock
+    let activeId = '';
+    for (const s of scrollSections) {
+      if (!s.el) continue;
+      const rect = s.el.getBoundingClientRect();
+      if (rect.top <= vh * 0.45 && rect.bottom >= vh * 0.2) activeId = s.id;
+    }
+    dockLinks.forEach((a) => a.classList.toggle('is-active', a.dataset.dockLink === activeId));
   };
 
   const onScroll = () => {
@@ -250,7 +363,27 @@ function mountLandingInteractions(root, { tracks, onOpenLogin }) {
   });
   updateScroll();
 
-  // 3. Soft reveal observer
+  // 3. Magnetic subtle hover lift on glossy CTA pills
+  if (!reduced) {
+    root.querySelectorAll('[data-magnetic]').forEach((btn) => {
+      const onMove = (e) => {
+        if (e.pointerType !== 'mouse') return;
+        const r = btn.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width - 0.5) * 10;
+        const y = ((e.clientY - r.top) / r.height - 0.5) * 8;
+        btn.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      };
+      const onLeave = () => { btn.style.transform = ''; };
+      btn.addEventListener('pointermove', onMove);
+      btn.addEventListener('pointerleave', onLeave);
+      cleanups.push(() => {
+        btn.removeEventListener('pointermove', onMove);
+        btn.removeEventListener('pointerleave', onLeave);
+      });
+    });
+  }
+
+  // 4. Staggered reveal observer for cards & sections
   const reveals = Array.from(root.querySelectorAll('[data-fd-reveal]'));
   if (reduced) {
     reveals.forEach((el) => el.classList.add('is-in'));
@@ -264,40 +397,69 @@ function mountLandingInteractions(root, { tracks, onOpenLogin }) {
           }
         });
       },
-      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.12, rootMargin: '0px 0px -28px 0px' }
     );
     reveals.forEach((el) => io.observe(el));
     cleanups.push(() => io.disconnect());
   }
 
-  // 4. Highlights carousel (1 of 4)
+  // 5. Highlight carousel with smooth cross-fade + slide transition
   let hIdx = 0;
+  const hlStage = root.querySelector('[data-hl-stage]');
   const hQuote = root.querySelector('[data-hl-quote]');
   const hBy = root.querySelector('[data-hl-by]');
   const hRole = root.querySelector('[data-hl-role]');
   const hCount = root.querySelector('[data-hl-count]');
-  const renderHl = () => {
+  const switchHl = (dir) => {
+    hIdx = (hIdx + dir + HIGHLIGHTS.length) % HIGHLIGHTS.length;
     const item = HIGHLIGHTS[hIdx];
-    if (hQuote) hQuote.textContent = `“${item.quote}”`;
-    if (hBy) hBy.textContent = item.by;
-    if (hRole) hRole.textContent = item.role;
-    if (hCount) hCount.textContent = `${hIdx + 1} of ${HIGHLIGHTS.length}`;
+    const apply = () => {
+      if (hQuote) hQuote.textContent = `“${item.quote}”`;
+      if (hBy) hBy.textContent = item.by;
+      if (hRole) hRole.textContent = item.role;
+      if (hCount) hCount.textContent = `${hIdx + 1} of ${HIGHLIGHTS.length}`;
+    };
+    if (reduced || !hlStage) {
+      apply();
+      return;
+    }
+    hlStage.style.opacity = '0';
+    hlStage.style.transform = `translate3d(${dir > 0 ? -14 : 14}px, 0, 0)`;
+    setTimeout(() => {
+      apply();
+      hlStage.style.transform = `translate3d(${dir > 0 ? 14 : -14}px, 0, 0)`;
+      requestAnimationFrame(() => {
+        hlStage.style.opacity = '1';
+        hlStage.style.transform = 'translate3d(0, 0, 0)';
+      });
+    }, 170);
   };
-  root.querySelector('[data-hl-prev]')?.addEventListener('click', () => {
-    hIdx = (hIdx - 1 + HIGHLIGHTS.length) % HIGHLIGHTS.length;
-    renderHl();
-  });
-  root.querySelector('[data-hl-next]')?.addEventListener('click', () => {
-    hIdx = (hIdx + 1) % HIGHLIGHTS.length;
-    renderHl();
-  });
+  root.querySelector('[data-hl-prev]')?.addEventListener('click', () => switchHl(-1));
+  root.querySelector('[data-hl-next]')?.addEventListener('click', () => switchHl(1));
 
-  // 5. Interactive 5-Step Ruler
+  // 6. Interactive 5-Step Ruler with physically gliding dark pill + animated content swap
+  const rulerTrack = root.querySelector('[data-ruler-track]');
+  const rulerGlider = root.querySelector('[data-ruler-glider]');
   const rulerBtns = Array.from(root.querySelectorAll('[data-step-btn]'));
+  const stepBody = root.querySelector('[data-step-body]');
   const stepNum = root.querySelector('[data-step-num]');
   const stepTitle = root.querySelector('[data-step-title]');
   const stepDesc = root.querySelector('[data-step-desc]');
   const stepMeta = root.querySelector('[data-step-meta]');
+
+  const moveGlider = (btn) => {
+    if (!rulerGlider || !rulerTrack || !btn) return;
+    rulerGlider.style.width = `${btn.offsetWidth}px`;
+    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
+  };
+  requestAnimationFrame(() => moveGlider(rulerBtns[0]));
+  const onResizeRuler = () => {
+    const activeBtn = rulerBtns.find((b) => b.classList.contains('is-active')) || rulerBtns[0];
+    moveGlider(activeBtn);
+  };
+  window.addEventListener('resize', onResizeRuler, { passive: true });
+  cleanups.push(() => window.removeEventListener('resize', onResizeRuler));
+
   rulerBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.stepBtn);
@@ -307,19 +469,43 @@ function mountLandingInteractions(root, { tracks, onOpenLogin }) {
         b.classList.toggle('is-active', i === idx);
         b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
       });
-      if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
-      if (stepTitle) stepTitle.textContent = step.title;
-      if (stepDesc) stepDesc.textContent = step.desc;
-      if (stepMeta) stepMeta.textContent = step.meta;
+      moveGlider(btn);
+      const apply = () => {
+        if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
+        if (stepTitle) stepTitle.textContent = step.title;
+        if (stepDesc) stepDesc.textContent = step.desc;
+        if (stepMeta) stepMeta.textContent = step.meta;
+      };
+      if (reduced || !stepBody) {
+        apply();
+        return;
+      }
+      stepBody.classList.add('is-swapping');
+      setTimeout(() => {
+        apply();
+        stepBody.classList.remove('is-swapping');
+      }, 150);
     });
   });
 
-  // 6. All portal login buttons
+  // 7. Pointer glow coordinates on track cards
+  if (!reduced) {
+    root.querySelectorAll('.fd-track-card').forEach((card) => {
+      const onMove = (e) => {
+        if (e.pointerType !== 'mouse') return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--gx', `${(((e.clientX - r.left) / r.width) * 100).toFixed(1)}%`);
+        card.style.setProperty('--gy', `${(((e.clientY - r.top) / r.height) * 100).toFixed(1)}%`);
+      };
+      card.addEventListener('pointermove', onMove);
+      cleanups.push(() => card.removeEventListener('pointermove', onMove));
+    });
+  }
+
+  // 8. Portal login triggers & scroll-to-top emblem
   root.querySelectorAll('[data-open-login]').forEach((el) => {
     el.addEventListener('click', onOpenLogin);
   });
-
-  // 7. Smooth scroll-to-top on dock emblem
   root.querySelector('[data-dock-top]')?.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   });
@@ -338,18 +524,11 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
     // fallback if API offline
   }
 
-  const ev = data.event || {
-    name: 'SHASTRA 2027',
-    theme: 'Mind Over Weapon',
-    organiser: 'CodeZen, CGC University Mohali',
-    venue: 'CGC University Mohali, Landran, Punjab',
-  };
-
   const tracks = Array.isArray(data.tracks) && data.tracks.length ? data.tracks : OFFICIAL_TRACKS;
   const teamsCount = data.stats?.teamsCount ?? 0;
   const labsCount = data.stats?.labsCount ?? 6;
 
-  // Build 3D tilted floating preview cards for the bottom dark marquee curtain
+  // Build seamless duplicated columns for continuous vertical 3D marquee curtain
   const curtainCards = [
     { k: 'SHASTRA 2027', v: 'Mind Over Weapon', img: true },
     { k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
@@ -365,38 +544,32 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
     { k: 'HOSTING', v: 'Vercel · Render · Supabase' },
   ];
 
-  const colOf = (indices) =>
-    indices
+  const colMarkup = (indices) => {
+    const cards = indices
       .map((i) => {
         const c = curtainCards[i % curtainCards.length];
         if (c.img) {
-          return `
-            <div class="fd-float-card is-logo">
-              <img src="/assets/shastra-logo.jpg?v=2" alt="" />
-            </div>
-          `;
+          return `<div class="fd-float-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" alt="" /></div>`;
         }
-        return `
-          <div class="fd-float-card">
-            <span>${esc(c.k)}</span>
-            <strong>${esc(c.v)}</strong>
-          </div>
-        `;
+        return `<div class="fd-float-card"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
       })
       .join('');
+    // Duplicate chunk for seamless infinite loop
+    return `<div class="fd-marquee-chunk">${cards}</div><div class="fd-marquee-chunk" aria-hidden="true">${cards}</div>`;
+  };
 
   container.innerHTML = `
     <div class="fd-landing" id="top">
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. MINIMAL CENTERED HERO (floo.design style) -->
+          <!-- 1. MINIMAL CENTERED HERO (staggered rise + sheen buttons) -->
           <section class="fd-hero">
             <div class="fd-hero-inner" data-fd-hero>
-              <div class="fd-emblem" aria-hidden="true">
+              <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                 <img src="/assets/shastra-logo.jpg?v=2" alt="" />
               </div>
 
-              <div class="fd-brand-row">
+              <div class="fd-brand-row fd-enter" style="--ed:80ms">
                 <span class="fd-brand-name">SHASTRA 2027</span>
                 <span class="fd-status-pill">
                   <i class="fd-lamp" aria-hidden="true"></i>
@@ -405,26 +578,26 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               </div>
 
               <h1 class="fd-h1">
-                Mind Over Weapon<br />
-                24-hour hackathon
+                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:160ms">Mind Over Weapon</span></span>
+                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:240ms">24-hour hackathon</span></span>
               </h1>
 
-              <div class="fd-hero-ctas">
-                <button type="button" class="fd-btn-dark" data-open-login>
+              <div class="fd-hero-ctas fd-enter" style="--ed:340ms">
+                <button type="button" class="fd-btn-dark fd-sheen" data-open-login data-magnetic>
                   ${icon('login', 15)} Portal Sign In
                 </button>
-                <a href="#tracks" class="fd-btn-soft">
+                <a href="#tracks" class="fd-btn-soft" data-magnetic>
                   Explore tracks ${icon('arrowRight', 15)}
                 </a>
               </div>
 
-              <p class="fd-mono-note">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
+              <p class="fd-mono-note fd-enter" style="--ed:420ms">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
             </div>
 
-            <div class="fd-intro-bio" data-fd-reveal>
+            <!-- Scroll-driven word-by-word highlight bio (floo.design hl-armed effect!) -->
+            <div class="fd-intro-bio" data-fd-bio>
               <p>
-                Built for <strong>1,000+ participants</strong> across 24 continuous hours of building —
-                a calm, role-scoped command platform for teams, lab coordinators, judges, and CodeZen leadership.
+                ${BIO_WORDS.map((w) => `<span class="fd-bio-word" data-bio-word>${esc(w)}</span>`).join(' ')}
               </p>
             </div>
 
@@ -438,7 +611,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </nav>
           </section>
 
-          <!-- 2. FEATURED 6 OFFICIAL TRACKS (clean #f3f4f7 rounded showcase cards) -->
+          <!-- 2. FEATURED 6 OFFICIAL TRACKS (staggered lift + cursor radial glow) -->
           <section class="fd-wrap fd-section" id="tracks">
             <div class="fd-section-top" data-fd-reveal>
               <div>
@@ -455,7 +628,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               ${tracks.map((t, i) => {
                 const num = String(t.number || i + 1).padStart(2, '0');
                 return `
-                  <article class="fd-track-card" data-fd-reveal style="--d:${i * 45}ms">
+                  <article class="fd-track-card" data-fd-reveal style="--d:${i * 55}ms">
+                    <div class="fd-track-glow" aria-hidden="true"></div>
                     <div class="fd-track-head">
                       <span class="fd-mono-tag">Track ${num}</span>
                       <span class="fd-mono-muted">Winner Crowned</span>
@@ -485,11 +659,12 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 3. HALFTONE DOT-MATRIX FIELD + 3D TILTED CARD + CAROUSEL (floo.design .rl band) -->
+          <!-- 3. ANIMATED HALFTONE DOT-MATRIX WAVE + 3D CARD + SLIDING CAROUSEL -->
           <section class="fd-rl" id="highlights" aria-label="Event highlights">
             <canvas class="fd-dot-canvas" data-dot-canvas aria-hidden="true"></canvas>
             <div class="fd-wrap fd-rl-inner">
               <div class="fd-tilt-frame" data-fd-tilt>
+                <div class="fd-tilt-shine" aria-hidden="true"></div>
                 <div class="fd-tilt-logo">
                   <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
                 </div>
@@ -506,10 +681,12 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               </div>
 
               <div class="fd-hl-box">
-                <blockquote class="fd-hl-quote" data-hl-quote>“${esc(HIGHLIGHTS[0].quote)}”</blockquote>
-                <div class="fd-hl-meta">
-                  <strong data-hl-by>${esc(HIGHLIGHTS[0].by)}</strong>
-                  <span data-hl-role>${esc(HIGHLIGHTS[0].role)}</span>
+                <div class="fd-hl-stage" data-hl-stage>
+                  <blockquote class="fd-hl-quote" data-hl-quote>“${esc(HIGHLIGHTS[0].quote)}”</blockquote>
+                  <div class="fd-hl-meta">
+                    <strong data-hl-by>${esc(HIGHLIGHTS[0].by)}</strong>
+                    <span data-hl-role>${esc(HIGHLIGHTS[0].role)}</span>
+                  </div>
                 </div>
                 <div class="fd-hl-controls">
                   <span class="fd-mono-muted" data-hl-count>1 of ${HIGHLIGHTS.length}</span>
@@ -522,7 +699,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 4. 5-STEP INTERACTIVE RULER PROCESS (floo.design #services ruler) -->
+          <!-- 4. INTERACTIVE 5-STEP RULER WITH TRAVELLING GLIDING PILL -->
           <section class="fd-wrap fd-section" id="process">
             <div class="fd-center-head" data-fd-reveal>
               <h2 class="fd-h2-split">
@@ -531,7 +708,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
 
             <div class="fd-ruler-wrap" data-fd-reveal>
-              <div class="fd-ruler" role="group" aria-label="Hackathon flow steps">
+              <div class="fd-ruler" data-ruler-track role="group" aria-label="Hackathon flow steps">
+                <span class="fd-ruler-glider" data-ruler-glider aria-hidden="true"></span>
                 ${JOURNEY_STEPS.map((s, i) => `
                   <button
                     type="button"
@@ -546,17 +724,19 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               </div>
 
               <div class="fd-step-card">
-                <div class="fd-step-meta-row">
-                  <span class="fd-mono-tag" data-step-num>01 / 05</span>
-                  <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                <div class="fd-step-body" data-step-body>
+                  <div class="fd-step-meta-row">
+                    <span class="fd-mono-tag" data-step-num>01 / 05</span>
+                    <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                  </div>
+                  <h3 data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
+                  <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
                 </div>
-                <h3 data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
-                <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
               </div>
             </div>
           </section>
 
-          <!-- 5. OPERATIONS IN PRACTICE (hairline rows like floo.design #experience) -->
+          <!-- 5. OPERATIONS IN PRACTICE -->
           <section class="fd-wrap fd-section" id="operations">
             <div class="fd-section-top" data-fd-reveal>
               <div>
@@ -656,7 +836,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 7. FAQ ACCORDION (floo.design #faq) -->
+          <!-- 7. FAQ ACCORDION -->
           <section class="fd-wrap fd-section" id="faq">
             <div class="fd-faq-layout">
               <div data-fd-reveal>
@@ -691,19 +871,27 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
         </footer>
       </div>
 
-      <!-- 9. FULL-BLEED DARK 3D FLOATING MARQUEE REVEAL CURTAIN (signature bottom of floo.design!) -->
+      <!-- 9. CONTINUOUS INFINITE 3D MARQUEE FLOATING CARD CURTAIN -->
       <section class="fd-dark-curtain" data-fd-curtain aria-label="Open Command Portal">
         <div class="fd-float-grid" aria-hidden="true">
-          <div class="fd-float-col" data-float-col="0">${colOf([0, 1, 2, 3])}</div>
-          <div class="fd-float-col" data-float-col="1">${colOf([4, 5, 6, 0])}</div>
-          <div class="fd-float-col" data-float-col="2">${colOf([7, 8, 9, 10])}</div>
-          <div class="fd-float-col" data-float-col="3">${colOf([11, 3, 5, 1])}</div>
+          <div class="fd-float-col" data-float-col="0">
+            <div class="fd-marquee-track is-up">${colMarkup([0, 1, 2, 3])}</div>
+          </div>
+          <div class="fd-float-col" data-float-col="1">
+            <div class="fd-marquee-track is-down">${colMarkup([4, 5, 6, 0])}</div>
+          </div>
+          <div class="fd-float-col" data-float-col="2">
+            <div class="fd-marquee-track is-up-slow">${colMarkup([7, 8, 9, 10])}</div>
+          </div>
+          <div class="fd-float-col" data-float-col="3">
+            <div class="fd-marquee-track is-down-slow">${colMarkup([11, 3, 5, 1])}</div>
+          </div>
         </div>
         <div class="fd-curtain-vignette" aria-hidden="true"></div>
 
         <div class="fd-curtain-center">
           <p class="fd-curtain-kicker">Let’s build yours</p>
-          <button type="button" class="fd-curtain-pill" data-open-login>
+          <button type="button" class="fd-curtain-pill fd-sheen-dark" data-open-login data-magnetic>
             <span class="fd-curtain-emblem" aria-hidden="true">
               <img src="/assets/shastra-logo.jpg?v=2" alt="" />
             </span>
@@ -715,26 +903,26 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
         </div>
       </section>
 
-      <!-- 10. FLOATING BOTTOM GOOEY PILL NAV (signature floo.design dock!) -->
+      <!-- 10. FLOATING BOTTOM GOOEY PILL DOCK -->
       <nav class="fd-dock" data-fd-dock aria-label="Floating navigation">
         <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
           <img src="/assets/shastra-logo.jpg?v=2" alt="" />
         </button>
         <div class="fd-dock-links">
-          <a href="#tracks">Tracks</a>
+          <a href="#tracks" data-dock-link="tracks">Tracks</a>
           <span aria-hidden="true">|</span>
-          <a href="#process">Process</a>
+          <a href="#process" data-dock-link="process">Process</a>
           <span aria-hidden="true">|</span>
-          <a href="#schedule">Schedule</a>
+          <a href="#schedule" data-dock-link="schedule">Schedule</a>
         </div>
-        <button type="button" class="fd-dock-cta" data-open-login>
+        <button type="button" class="fd-dock-cta fd-sheen" data-open-login>
           ${icon('login', 13)} Sign In
         </button>
       </nav>
     </div>
   `;
 
-  mountLandingInteractions(container, { tracks, onOpenLogin });
+  mountLandingInteractions(container, { onOpenLogin });
 }
 
 export function renderLoginPage(container, { onBack, onLoggedIn }) {

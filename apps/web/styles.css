@@ -2149,3 +2149,210 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
   [data-fd-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
   .fd-tilt-frame, .fd-hero-inner, .fd-float-col { transform: none !important; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Signature Fluid Animations (Hero Rise, Lamp Ping, Sheen, Word Reveal,
+   Gliding Ruler Pill, Carousel Transition & Continuous 3D Curtain Marquee)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Hero Staggered Entrance */
+@keyframes fd-rise-in {
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.97); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes fd-line-up {
+  from { transform: translate3d(0, 108%, 0); }
+  to   { transform: translate3d(0, 0, 0); }
+}
+.fd-enter {
+  animation: fd-rise-in 0.78s cubic-bezier(0.16, 1, 0.3, 1) var(--ed, 0ms) both;
+}
+.fd-line-mask {
+  display: block;
+  overflow: hidden;
+  padding-block-end: 0.08em;
+  margin-block-end: -0.08em;
+}
+.fd-line-rise {
+  display: inline-block;
+  animation: fd-line-up 0.85s cubic-bezier(0.16, 1, 0.3, 1) var(--ed, 0ms) both;
+}
+
+/* Live Status Lamp Ping */
+.fd-lamp { position: relative; }
+.fd-lamp::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid #22c55e;
+  opacity: 0;
+  animation: fd-lamp-ping 2.1s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+@keyframes fd-lamp-ping {
+  0%   { transform: scale(0.5); opacity: 0.85; }
+  80%, 100% { transform: scale(1.9); opacity: 0; }
+}
+
+/* Subtle Luminous Button Sheen Sweep (mirrors floo.design canvas CTA sheen) */
+.fd-sheen, .fd-sheen-dark {
+  position: relative;
+  overflow: hidden;
+}
+.fd-sheen::after {
+  content: '';
+  position: absolute;
+  inset-block: -20%;
+  inset-inline-start: -45%;
+  inline-size: 38%;
+  transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24), transparent);
+  animation: fd-sheen-sweep 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+.fd-sheen-dark::after {
+  content: '';
+  position: absolute;
+  inset-block: -20%;
+  inset-inline-start: -45%;
+  inline-size: 32%;
+  transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent, rgba(22, 22, 26, 0.09), transparent);
+  animation: fd-sheen-sweep 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+@keyframes fd-sheen-sweep {
+  0%, 58% { left: -45%; }
+  100%    { left: 135%; }
+}
+
+/* Word-by-word scroll-progress highlight (floo.design hl-armed effect) */
+.fd-bio-word {
+  color: #c6c9d6;
+  transition: color 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fd-bio-word.is-lit {
+  color: var(--fd-ink);
+}
+
+/* Interactive Track Card radial glow */
+.fd-track-card { position: relative; overflow: hidden; }
+.fd-track-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(280px circle at var(--gx, 50%) var(--gy, 50%), rgba(76, 77, 97, 0.11), transparent 65%);
+}
+.fd-track-card:hover .fd-track-glow { opacity: 1; }
+
+/* 3D Showcase Card specular sheen */
+.fd-tilt-frame { position: relative; overflow: hidden; }
+.fd-tilt-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 35%), rgba(255, 255, 255, 0.42), transparent 60%);
+}
+.fd-tilt-frame:hover .fd-tilt-shine { opacity: 1; }
+
+/* Smooth Highlight Carousel cross-fade & slide */
+.fd-hl-stage {
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+/* Physically Gliding Ruler Pill */
+.fd-ruler { position: relative; }
+.fd-ruler-glider {
+  position: absolute;
+  inset-block: 12px;
+  inset-inline-start: 0;
+  border-radius: 999px;
+  background: var(--fd-ink);
+  box-shadow: 0 12px 26px -12px rgba(0, 0, 0, 0.55);
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+.fd-ruler-step { position: relative; z-index: 1; }
+.fd-ruler-step.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: #ffffff;
+}
+.fd-step-body {
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fd-step-body.is-swapping {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+}
+
+/* Active Dock Section Link */
+.fd-dock-links a.is-active {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Continuous Infinite 3D Vertical Marquee Columns in Dark Curtain */
+.fd-float-col {
+  display: block;
+  overflow: visible;
+  transform: translate3d(0, var(--parallax-y, 0px), 0);
+  will-change: transform;
+}
+.fd-marquee-track {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+.fd-marquee-chunk {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-block-end: 24px;
+}
+.fd-marquee-track.is-up       { animation: fd-col-up   28s linear infinite; }
+.fd-marquee-track.is-down     { animation: fd-col-down 34s linear infinite; }
+.fd-marquee-track.is-up-slow  { animation: fd-col-up   38s linear infinite; }
+.fd-marquee-track.is-down-slow{ animation: fd-col-down 30s linear infinite; }
+.fd-dark-curtain:hover .fd-marquee-track { animation-play-state: paused; }
+
+@keyframes fd-col-up {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(0, -50%, 0); }
+}
+@keyframes fd-col-down {
+  from { transform: translate3d(0, -50%, 0); }
+  to   { transform: translate3d(0, 0, 0); }
+}
+
+/* Smooth Dock entrance */
+@keyframes fd-dock-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(24px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+.fd-dock {
+  animation: fd-dock-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both;
+}
+
+/* Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .fd-enter,
+  .fd-line-rise,
+  .fd-lamp::after,
+  .fd-sheen::after,
+  .fd-sheen-dark::after,
+  .fd-marquee-track,
+  .fd-dock {
+    animation: none !important;
+  }
+  .fd-bio-word { color: var(--fd-ink) !important; }
+  .fd-ruler-glider { transition: none !important; }
+  .fd-hl-stage, .fd-step-body { transition: none !important; }
+}
