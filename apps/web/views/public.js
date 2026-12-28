@@ -4,10 +4,10 @@ import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Event Admin', desc: 'Command Centre & CSV Import', email: 'admin@shasthra.in', pw: 'Admin@2027' },
+  { label: 'Event Admin', desc: 'Command Centre & Operations', email: 'admin@shasthra.in', pw: 'Admin@2027' },
   { label: 'Coordinator (Lab 04)', desc: 'Lab-only IN/OUT & QR Desk', email: 'coord.lab04@shasthra.in', pw: 'Coord@2027' },
   { label: 'Judge', desc: 'Assigned Teams & 6×10 Rubric', email: 'judge.arjun@shasthra.in', pw: 'Judge@2027' },
-  { label: 'Participant', desc: 'Assigned Venue Only • No Realtime', email: 'aarav@team.shasthra.in', pw: 'Part@2027' },
+  { label: 'Participant', desc: 'My Assigned Venue Slip', email: 'aarav@team.shasthra.in', pw: 'Part@2027' },
   { label: 'Check-in Desk', desc: 'Verify & Team-wise Allocation', email: 'checkin@shasthra.in', pw: 'Checkin@2027' },
 ];
 
@@ -15,37 +15,37 @@ const JOURNEY_STEPS = [
   {
     n: 1,
     label: 'External Registration',
-    title: 'Register externally & get imported',
-    desc: 'Participants register on the official event website. CodeZen admins import the validated CSV into SHASTRA COMMAND with duplicate detection keyed by registration ID and automatic QR credential generation.',
-    meta: 'Zero public self-registration • Idempotent CSV import',
+    title: 'Register externally & get confirmed',
+    desc: 'Participants register on the official event website. Once verified, teams are added to SHASTRA COMMAND with individual QR credentials for seamless entry.',
+    meta: 'Official registration • Personal QR pass',
   },
   {
     n: 2,
     label: 'Check-in & QR Desk',
     title: 'Verify identity in seconds',
-    desc: 'At arrival, the Check-in Desk verifies each team and scans or matches QR tokens. Status updates sync instantaneously to the Command Centre across live staff dashboards.',
-    meta: 'Individual QR credential • Timestamped UTC / IST',
+    desc: 'At arrival, the Check-in Desk verifies each team and scans QR passes. Attendance updates instantly across the event desk.',
+    meta: 'Fast entry check-in • All timings in IST',
   },
   {
     n: 3,
     label: 'Lab Allocation',
     title: 'Team-wise seats with zero overbooking',
-    desc: 'Every active team member is assigned to a single lab inside a strict atomic database transaction — preventing capacity overruns and keeping full allocation history.',
-    meta: 'Strict lab capacity • Participant sees My Venue only',
+    desc: 'Every active team member is assigned together to a single lab so squads build side by side with guaranteed seating.',
+    meta: 'Dedicated team seating • Check My Venue anytime',
   },
   {
     n: 4,
     label: '24h Build & Ops',
-    title: 'Lab-only movement & real-time ops',
-    desc: 'Lab coordinators manage IN/OUT movement strictly inside their assigned shift with zero campus-gate or GPS tracking. Announcements, schedules, volunteers, and incidents stay live for staff.',
-    meta: 'Shift-scoped coordinators • Append-only movement logs',
+    title: 'Lab-only movement & live coordination',
+    desc: 'Lab coordinators manage IN/OUT check-outs right from their assigned lab with zero campus-gate or GPS tracking. Announcements, schedules, volunteers, and support stay smooth all night.',
+    meta: 'Dedicated lab coordinators • 24-hour support',
   },
   {
     n: 5,
     label: 'Judging & Podium',
     title: '6×10 uniform rubric & winners',
-    desc: 'Judges evaluate only their assigned teams using 6 criteria × 10 max marks = 60 total across every track. Submissions lock cleanly and crown 6 Track Winners plus 1st, 2nd, and 3rd Overall.',
-    meta: 'Judge isolation • Approved correction trail',
+    desc: 'Judges evaluate only their assigned teams using 6 criteria × 10 max marks = 60 total across every track. Submissions lock fairly and crown 6 Track Winners plus 1st, 2nd, and 3rd Overall.',
+    meta: 'Fair & independent judging • Transparent results',
   },
 ];
 
@@ -56,26 +56,26 @@ const HIGHLIGHTS = [
     role: '6 Track Winners + Overall Top 3',
   },
   {
-    quote: 'Uniform scoring across all 6 tracks: 6 judging criteria capped at 10 marks each (60 total). Final submissions lock with full audit history.',
+    quote: 'Uniform scoring across all 6 tracks: 6 judging criteria capped at 10 marks each (60 total). Independent reviews keep every evaluation fair.',
     by: 'Evaluation Standard',
-    role: 'Isolated Judge Portal',
+    role: 'Independent Judge Portal',
   },
   {
-    quote: 'Participants open a calm, venue-only slip with manual refresh backed by a 30-second cache — built to absorb Opening Ceremony spikes.',
-    by: 'Scale & Privacy',
-    role: 'My Venue • Zero Realtime Load',
+    quote: 'Participants get a clean, private My Venue pass showing their exact assigned lab and event updates without clutter.',
+    by: 'Participant Experience',
+    role: 'Private Venue Pass',
   },
   {
-    quote: 'Static edge delivery on Vercel, Node.js API & staff SSE on Render, and pooled PostgreSQL on Supabase (ap-south-1 Mumbai).',
-    by: 'Cloud Architecture',
-    role: 'Zero-Card Production Stack',
+    quote: 'Hosted by CodeZen at CGC University Mohali — 24 continuous hours of mentorship, innovation, and high-energy building.',
+    by: 'Flagship Hackathon',
+    role: 'Feb 20–21, 2027 • Landran, Punjab',
   },
 ];
 
 const FAQ_ITEMS = [
   {
     q: 'How do participants register for SHASTRA 2027?',
-    a: 'Registration happens on the external event website. Once confirmed, CodeZen admins import participant records via validated CSV directly into SHASTRA COMMAND and assign individual QR credentials.',
+    a: 'Registration happens on the external event website. Once confirmed, CodeZen organisers add participant records to SHASTRA COMMAND and issue individual QR entry passes.',
   },
   {
     q: 'How are winners selected across the 6 tracks?',
@@ -95,7 +95,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Where can staff get login credentials?',
-    a: 'Super Admins issue individual role-scoped accounts for Presidents, Check-in Coordinators, Lab Coordinators, and Judges. All sessions use salted scrypt hashes and HttpOnly cookies.',
+    a: 'Organisers issue individual portal accounts for Admins, Check-in Coordinators, Lab Coordinators, and Judges. Contact the CodeZen organising desk if you need access.',
   },
 ];
 
@@ -692,7 +692,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                   <span class="fd-brand-name">SHASTRA 2027</span>
                   <span class="fd-status-pill">
                     <i class="fd-lamp" aria-hidden="true"></i>
-                    Live DB Sync
+                    24-Hour Hackathon
                   </span>
                 </div>
 
@@ -795,7 +795,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                   <div><strong data-stat-labs>${esc(labsCount)}</strong><span>Labs</span></div>
                 </div>
                 <div class="fd-tilt-foot">
-                  <span class="fd-mono-muted">Event Operations Baseline</span>
+                  <span class="fd-mono-muted">Event Overview</span>
                   <span class="fd-status-pill is-sm"><i class="fd-lamp" aria-hidden="true"></i>Live</span>
                 </div>
               </div>
@@ -872,11 +872,11 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 
             <div class="fd-exp-list" data-fd-reveal>
               ${[
-                { name: 'Admin Command Centre', role: 'Super Admin · President', desc: 'Live check-in, idempotent CSV import, team-wise lab capacity, coordinator shifts, judge progress, volunteers, incidents & audit logs.' },
-                { name: 'Lab Coordinator Desk', role: 'Lab-Only Scope', desc: 'Tracks individual participant IN/OUT strictly inside the assigned lab shift. Zero campus-gate or GPS tracking.' },
-                { name: 'Judge Evaluation Portal', role: 'Assigned Teams Only', desc: 'Uniform 6×10 = 60 rubric across all 6 tracks, hidden peer scores, locked submissions & approved correction trail.' },
-                { name: 'Participant My Venue', role: 'Manual Refresh · 30s Cache', desc: 'Calm venue-only slip for participants with Realtime disabled (HTTP 403) so 1,000+ users never spike the database.' },
-                { name: 'Volunteers & Live Ops', role: 'Shift Attendance', desc: 'Standalone volunteer groups, targeted announcements, schedule updates, and incident escalation.' },
+                { name: 'Admin Command Centre', role: 'Organisers · Leadership', desc: 'Check-in overview, participant roster, team-wise lab seating, coordinator shifts, judge progress, volunteers, announcements & reports.' },
+                { name: 'Lab Coordinator Desk', role: 'Assigned Lab Only', desc: 'Tracks individual participant IN/OUT strictly inside the assigned lab shift. Zero campus-gate or GPS tracking.' },
+                { name: 'Judge Evaluation Portal', role: 'Assigned Teams Only', desc: 'Uniform 6×10 = 60 rubric across all 6 tracks with independent, confidential scoring for every team.' },
+                { name: 'Participant My Venue', role: 'Private Venue Pass', desc: 'A calm, simple venue slip where participants can quickly check their assigned lab anytime.' },
+                { name: 'Volunteers & Live Ops', role: 'Shift Attendance', desc: 'Dedicated volunteer groups, timely announcements, schedule updates, and rapid on-ground support.' },
               ].map((item) => `
                 <div class="fd-exp-row">
                   <div class="fd-exp-left">
@@ -887,20 +887,6 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                 </div>
               `).join('')}
             </div>
-
-            <div class="fd-pills-wrap" data-fd-reveal>
-              <span class="fd-mono-muted">Stack &amp; Safeguards</span>
-              <div class="fd-mono-pills">
-                <span>Vercel Edge CDN</span>
-                <span>Render Node.js</span>
-                <span>Supabase PostgreSQL (ap-south-1)</span>
-                <span>RLS Lockdown</span>
-                <span>scrypt Auth</span>
-                <span>HttpOnly Cookies</span>
-                <span>30s In-Memory Cache</span>
-                <span>Staff-Only SSE</span>
-              </div>
-            </div>
           </section>
 
           <!-- 6. SCHEDULE (IST) & LIVE ANNOUNCEMENTS -->
@@ -910,7 +896,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                 <p class="fd-eyebrow-mono">Run of Show • Asia/Kolkata</p>
                 <h2 class="fd-h2 fd-reveal-blur">24-hour schedule.</h2>
               </div>
-              <p class="fd-sub">All timestamps stored in UTC and displayed live in IST.</p>
+              <p class="fd-sub">All event timings shown in Indian Standard Time (IST).</p>
             </div>
 
             <div class="fd-sched-split">
@@ -1066,14 +1052,13 @@ export function renderLoginPage(container, { onBack, onLoggedIn }) {
           <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
         </div>
         <div class="stack">
-          <h1 style="font-size:30px;line-height:1.2;color:var(--gold-300)">Role-scoped access for every hackathon operator.</h1>
+          <h1 style="font-size:30px;line-height:1.2;color:var(--gold-300)">One portal for every SHASTRA 2027 role.</h1>
           <p style="color:#dfd1bc;font-size:14.5px;line-height:1.6">
-            Every account uses strong salted password hashing, HttpOnly signed sessions, and backend-enforced
-            RBAC with lab and team resource scopes. Coordinators only access their assigned lab; judges only
-            see their assigned teams.
+            Sign in with your assigned account to access your workspace. Participants view their assigned lab,
+            coordinators manage their active lab, and judges review only their assigned teams.
           </p>
         </div>
-        <p style="font-size:12px;color:var(--text-muted)">by Code<span class="codezen-accent">Zen</span> • CGC University Mohali • All timestamps in UTC / IST</p>
+        <p style="font-size:12px;color:var(--text-muted)">by Code<span class="codezen-accent">Zen</span> • CGC University Mohali • Feb 20–21, 2027</p>
       </aside>
       <main id="main-content" class="auth-main">
         <div class="card auth-card">
