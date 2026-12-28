@@ -11,8 +11,163 @@ const DEMO_ACCOUNTS = [
   { label: 'Check-in Desk', desc: 'Verify & Team-wise Allocation', email: 'checkin@shasthra.in', pw: 'Checkin@2027' },
 ];
 
+const TRACK_ACCENTS = [
+  { tone: 'gold', tag: 'AI & GEN-AI' },
+  { tone: 'crimson', tag: 'SECURITY & WEB3' },
+  { tone: 'blue', tag: 'IOT & CLIMATE' },
+  { tone: 'emerald', tag: 'MEDTECH & IMPACT' },
+  { tone: 'gold', tag: 'FINTECH & EDTECH' },
+  { tone: 'blue', tag: 'OPEN TRACK' },
+];
+
+let activeScrollCleanup = null;
+
+function mountScrollMotion(root) {
+  if (activeScrollCleanup) {
+    activeScrollCleanup();
+    activeScrollCleanup = null;
+  }
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reveals = Array.from(root.querySelectorAll('[data-3d-reveal]'));
+
+  if (reduceMotion) {
+    reveals.forEach((el) => el.classList.add('is-visible'));
+    return;
+  }
+
+  // Smooth scroll-linked 3D perspective stage for Hero & Track Wall
+  const heroStage = root.querySelector('[data-hero-3d]');
+  const wallGrid = root.querySelector('[data-wall-3d]');
+  const wallItems = Array.from(root.querySelectorAll('[data-wall-card]'));
+  const ribbonA = root.querySelector('[data-marquee-tilt="a"]');
+  const ribbonB = root.querySelector('[data-marquee-tilt="b"]');
+
+  let rafId = 0;
+  let active = true;
+
+  const updateFrame = () => {
+    rafId = 0;
+    if (!active || !root.querySelector('.mq-landing')) {
+      cleanup();
+      return;
+    }
+
+    const vh = window.innerHeight || 800;
+    const scrollY = window.scrollY || 0;
+
+    // 1. Hero subtle 3D pullback as user scrolls down
+    if (heroStage) {
+      const hp = Math.min(1, Math.max(0, scrollY / (vh * 0.9)));
+      const tiltX = hp * 10;
+      const scale = 1 - hp * 0.055;
+      const shiftY = hp * -26;
+      heroStage.style.transform = `perspective(1200px) translate3d(0, ${shiftY.toFixed(1)}px, 0) rotateX(${tiltX.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      heroStage.style.opacity = String((1 - hp * 0.35).toFixed(3));
+    }
+
+    // 2. Dual marquee ribbons subtly counter-drift horizontally on scroll
+    if (ribbonA) {
+      ribbonA.style.transform = `rotate(-1.6deg) translate3d(${Math.min(120, scrollY * -0.09).toFixed(1)}px, 0, 0)`;
+    }
+    if (ribbonB) {
+      ribbonB.style.transform = `rotate(1.1deg) translate3d(${Math.max(-120, scrollY * 0.075 - 40).toFixed(1)}px, 0, 0)`;
+    }
+
+    // 3. Signature 3D Track Wall: straightens from angled perspective wall into flat crisp grid on scroll
+    if (wallGrid) {
+      const rect = wallGrid.getBoundingClientRect();
+      // progress 0 when wall enters bottom, 0.5 centered, 1 past top
+      const raw = (vh - rect.top) / (vh + rect.height * 0.7);
+      const p = Math.min(1, Math.max(0, raw));
+      const centered = 0.5 - p; // +0.5 entering, 0 center, -0.5 exiting
+      const rotX = Math.max(-16, Math.min(20, centered * 32));
+      const rotY = Math.max(-10, Math.min(10, centered * -10));
+      const tz = -Math.abs(centered) * 70;
+      wallGrid.style.transform = `perspective(1300px) translateZ(${tz.toFixed(1)}px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+
+      // Individual staggered column depth inside the 3D wall
+      wallItems.forEach((card, i) => {
+        const col = i % 3;
+        const depthShift = (col - 1) * centered * 24;
+        const yDrift = (col === 1 ? -1 : 1) * centered * 26;
+        card.style.setProperty('--wall-y', `${yDrift.toFixed(1)}px`);
+        card.style.setProperty('--wall-z', `${depthShift.toFixed(1)}px`);
+      });
+    }
+  };
+
+  const onScroll = () => {
+    if (!rafId) rafId = window.requestAnimationFrame(updateFrame);
+  };
+
+  // Interactive 3D pointer-tilt on Track cards (desktop mouse only)
+  const pointerCleanups = [];
+  wallItems.forEach((card) => {
+    const onMove = (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      card.style.setProperty('--rx', `${(-py * 10).toFixed(2)}deg`);
+      card.style.setProperty('--ry', `${(px * 12).toFixed(2)}deg`);
+      card.style.setProperty('--gx', `${((px + 0.5) * 100).toFixed(1)}%`);
+      card.style.setProperty('--gy', `${((py + 0.5) * 100).toFixed(1)}%`);
+    };
+    const onLeave = () => {
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+    };
+    card.addEventListener('pointermove', onMove);
+    card.addEventListener('pointerleave', onLeave);
+    pointerCleanups.push(() => {
+      card.removeEventListener('pointermove', onMove);
+      card.removeEventListener('pointerleave', onLeave);
+    });
+  });
+
+  // 3D scroll reveal observer for bento cards, schedule & closing CTA
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.14, rootMargin: '0px 0px -40px 0px' }
+  );
+  reveals.forEach((el) => io.observe(el));
+
+  function cleanup() {
+    active = false;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+    io.disconnect();
+    pointerCleanups.forEach((fn) => fn());
+  }
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  updateFrame();
+  activeScrollCleanup = cleanup;
+}
+
+function marqueeStrip(items, className = '') {
+  const chunk = items
+    .map((label) => `<span class="mq-item">${esc(label)}</span><span class="mq-sep" aria-hidden="true">✦</span>`)
+    .join('');
+  return `
+    <div class="mq-track ${className}">
+      <div class="mq-group">${chunk}</div>
+      <div class="mq-group" aria-hidden="true">${chunk}</div>
+    </div>
+  `;
+}
+
 export async function renderPublicLanding(container, { onOpenLogin }) {
-  container.innerHTML = `<div style="padding:80px;text-align:center;color:var(--text-muted)">Loading SHASTRA 2027 portal…</div>`;
+  container.innerHTML = `<div style="padding:80px;text-align:center;color:var(--cb-muted)">Loading SHASTRA 2027 portal…</div>`;
   let data = { event: null, schedule: [], announcements: [], stats: {} };
   try {
     data = await api('/api/v1/public/event');
@@ -26,115 +181,164 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
     venue: 'CGC University Mohali, Landran, Punjab',
   };
 
-  const tracks = (Array.isArray(data.tracks) && data.tracks.length ? data.tracks : OFFICIAL_TRACKS);
+  const tracks = Array.isArray(data.tracks) && data.tracks.length ? data.tracks : OFFICIAL_TRACKS;
+  const teamsCount = data.stats?.teamsCount ?? 0;
+  const labsCount = data.stats?.labsCount ?? 6;
+
+  const goldRibbonItems = [
+    'SHASTRA 2027',
+    'MIND OVER WEAPON',
+    '24-HOUR HACKATHON',
+    '6 OFFICIAL TRACKS',
+    'CODEZEN',
+    'CGC UNIVERSITY MOHALI',
+  ];
+
+  const strokeRibbonItems = tracks.map((t) => t.name.toUpperCase());
 
   container.innerHTML = `
-    <header class="pub-nav">
-      <div class="pub-nav-inner">
-        <a href="#top" class="row" style="text-decoration:none;color:var(--gold-300);gap:10px">
-          <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA logo" class="brand-logo-img" />
-          <span style="display:flex;flex-direction:column;line-height:1.15">
-            <strong style="font-size:14px;letter-spacing:0.04em;color:var(--gold-300)">SHASTRA COMMAND</strong>
-            <span style="font-size:11px;color:var(--text-muted)">by Code<span class="codezen-accent">Zen</span> • CGC University Mohali</span>
-          </span>
-        </a>
-        <nav class="pub-links" aria-label="Primary">
-          <a href="#tracks">Tracks</a>
-          <a href="#schedule">Schedule</a>
-          <a href="#architecture">Operations</a>
-          <a href="#updates">Updates</a>
-        </nav>
-        <div class="row" style="gap:8px">
-          <button type="button" class="btn btn-primary btn-sm" id="pub-login-btn">${icon('login', 15)} Portal Sign In</button>
-        </div>
-      </div>
-    </header>
+    <div class="mq-landing">
+      <div class="mq-grain" aria-hidden="true"></div>
+      <div class="mq-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 
-    <main id="main-content">
-      <section class="hero" id="top">
-        <div class="hero-inner">
-          <div>
-            <div class="hero-eyebrow">${icon('shield', 14)} ${esc(ev.organiser)} • Flagship 24-Hour Hackathon</div>
-            <div class="hero-logo-wrap">
+      <header class="mq-nav">
+        <div class="mq-nav-inner">
+          <a href="#top" class="mq-brand">
+            <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA logo" class="brand-logo-img" />
+            <span>
+              <strong>SHASTRA 2027</strong>
+              <small>by Code<em class="codezen-accent">Zen</em></small>
+            </span>
+          </a>
+          <nav class="mq-links" aria-label="Primary">
+            <a href="#wall">3D Tracks</a>
+            <a href="#architecture">Operations</a>
+            <a href="#schedule">Schedule</a>
+            <a href="#updates">Updates</a>
+          </nav>
+          <button type="button" class="mq-cta-sm" id="pub-login-btn">
+            ${icon('login', 14)} Portal Sign In
+          </button>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <!-- 1. EDITORIAL HERO WITH 3D SCROLL DEPTH -->
+        <section class="mq-hero" id="top">
+          <div class="mq-hero-stage" data-hero-3d>
+            <div class="mq-eyebrow">
+              <span class="mq-live-dot" aria-hidden="true"></span>
+              ${esc(ev.organiser)} &nbsp;•&nbsp; FEB 20–21, 2027
+            </div>
+
+            <div class="mq-hero-logo">
               <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA — Mind Over Weapon, 24 Hour Hackathon by CodeZen" />
             </div>
-            <h1 class="visually-hidden">${esc(ev.name)} — ${esc(ev.theme || 'Mind Over Weapon')}</h1>
-            <p class="hero-lead">
-              A focused event-operations platform for participants, teams, lab coordinators, judges,
-              volunteers, and CodeZen leadership. Registrations occur on the external event website
-              and enter SHASTRA COMMAND via validated admin CSV import.
+
+            <h1 class="mq-display">
+              <span>MIND OVER</span>
+              <span class="mq-display-italic">Weapon.</span>
+            </h1>
+
+            <p class="mq-hero-sub">
+              A 24-hour flagship hackathon built for sharp minds, real-time lab operations,
+              uniform <strong>6×10</strong> judging, and <strong>1,000+</strong> builders at ${esc(ev.venue)}.
             </p>
-            <div class="row" style="gap:12px">
-              <button type="button" class="btn btn-white btn-lg" id="hero-login-btn">Open Command Portal ${icon('arrowRight', 17)}</button>
+
+            <div class="mq-hero-actions">
+              <button type="button" class="mq-btn-gold" id="hero-login-btn">
+                Open Command Portal ${icon('arrowRight', 17)}
+              </button>
+              <a href="#wall" class="mq-btn-ghost">
+                Explore 6 Tracks ↓
+              </a>
             </div>
-            <p style="margin-top:16px;font-size:12.5px;color:var(--gold-300)">
-              ${icon('calendar', 14)} February 20–21, 2027 &nbsp;•&nbsp; ${icon('lab', 14)} ${esc(ev.venue)}
+
+            <div class="mq-stat-dock" role="region" aria-label="Event Operations Baseline">
+              <div class="mq-stat-cell">
+                <strong>1,000+</strong>
+                <span>Participant Target</span>
+              </div>
+              <div class="mq-stat-cell">
+                <strong>24 HRS</strong>
+                <span>Continuous Build</span>
+              </div>
+              <div class="mq-stat-cell">
+                <strong>${esc(teamsCount)}</strong>
+                <span>Imported Teams</span>
+              </div>
+              <div class="mq-stat-cell">
+                <strong>${esc(labsCount)}</strong>
+                <span>Active Labs</span>
+              </div>
+              <div class="mq-stat-status">
+                <span class="mq-live-dot" aria-hidden="true"></span>
+                <span>Live DB Sync</span>
+              </div>
+            </div>
+          </div>
+
+          <a href="#marquee-band" class="mq-scroll-cue" aria-label="Scroll to explore">
+            <span>SCROLL</span>
+            <i></i>
+          </a>
+        </section>
+
+        <!-- 2. DUAL OPPOSITE-DIRECTION KINETIC MARQUEE BANDS -->
+        <section class="mq-bands" id="marquee-band" aria-label="Event highlights marquee">
+          <div class="mq-ribbon mq-ribbon-gold" data-marquee-tilt="a">
+            ${marqueeStrip(goldRibbonItems)}
+          </div>
+          <div class="mq-ribbon mq-ribbon-stroke" data-marquee-tilt="b">
+            ${marqueeStrip(strokeRibbonItems, 'is-reverse')}
+          </div>
+        </section>
+
+        <!-- 3. SIGNATURE 3D SCROLL WALL — 6 OFFICIAL TRACKS -->
+        <section class="mq-section mq-wall-section" id="wall">
+          <div class="mq-section-head" data-3d-reveal>
+            <div class="mq-kicker"><span>01</span> Tracks &amp; Themes • 3D Showcase</div>
+            <h2 class="mq-h2">
+              Six arenas.<br />
+              <em>One standard of excellence.</em>
+            </h2>
+            <p class="mq-section-lead">
+              Scroll through the tilted track wall or hover any card to inspect the six official innovation themes.
+              Every track crowns its own champion alongside the grand overall top three.
             </p>
           </div>
-          <div class="hero-panel">
-            <div class="row-between">
-              <strong style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:var(--gold-300)">Event Operations Baseline</strong>
-              ${badge('Live DB Sync', 'green', true)}
+
+          <div class="wall3d-stage" id="tracks">
+            <div class="wall3d-grid" data-wall-3d>
+              ${tracks.map((t, i) => {
+                const num = String(t.number || i + 1).padStart(2, '0');
+                const meta = TRACK_ACCENTS[i % TRACK_ACCENTS.length];
+                return `
+                  <article class="wall3d-card tone-${meta.tone}" data-wall-card tabindex="0">
+                    <div class="wall3d-glow" aria-hidden="true"></div>
+                    <div class="wall3d-card-top">
+                      <span class="wall3d-tag">${esc(meta.tag)}</span>
+                      <span class="wall3d-num" aria-hidden="true">${num}</span>
+                    </div>
+                    <div class="wall3d-card-body">
+                      <h3>${esc(t.name)}</h3>
+                      <p>${esc(t.description || t.desc || '')}</p>
+                    </div>
+                    <div class="wall3d-card-foot">
+                      <span>Track ${t.number || i + 1} Winner</span>
+                      <span class="wall3d-score">6×10 Rubric</span>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
             </div>
-            <div class="hero-stat-grid">
-              <div class="hero-stat"><strong>1,000+</strong><span>Participant Target</span></div>
-              <div class="hero-stat"><strong>24 hrs</strong><span>Continuous Build</span></div>
-              <div class="hero-stat"><strong>${esc(data.stats?.teamsCount ?? 0)}</strong><span>Imported Teams</span></div>
-              <div class="hero-stat"><strong>${esc(data.stats?.labsCount ?? 6)}</strong><span>Active Sample Labs</span></div>
-            </div>
-            <p style="margin-top:14px;font-size:11.5px;color:var(--text-secondary);line-height:1.45">
-              Registration is managed externally. Admins import participants via CSV with duplicate
-              detection keyed by external registration ID.
-            </p>
           </div>
-        </div>
-      </section>
 
-      <section class="pub-section" id="architecture">
-        <div class="pub-section-head">
-          <div class="kicker">Confirmed Operating Model</div>
-          <h2>Four Role-Scoped Portals. Zero Clutter.</h2>
-        </div>
-        <div class="grid-3">
-          ${[
-            { ic: 'dashboard', title: 'Admin Command Centre', desc: 'Live check-in, CSV import, team-wise lab capacity, coordinator shifts, judge progress, volunteers, incidents & audit logs.' },
-            { ic: 'movement', title: 'Lab-Only Movement', desc: 'Coordinators record participant IN/OUT strictly within their assigned lab shift. Zero campus-gate or GPS tracking.' },
-            { ic: 'judge', title: 'Judge Evaluation Portal', desc: 'Team-level isolation with uniform rubric (max 10 marks per criterion, 60 total across every track), locked submissions & approved corrections.' },
-            { ic: 'qr', title: 'Participant & Team Slip', desc: 'Imported registration profile, digital QR credential, assigned lab slip, project submission & event schedule.' },
-            { ic: 'users', title: 'Volunteers & Incident Ops', desc: 'Shift-based volunteer attendance tracking, targeted live announcements, event schedule & incident escalation.' },
-            { ic: 'cloud', title: 'AWS Free Tier Ready', desc: 'Ultra-light Node.js + SQLite/PostgreSQL backend designed for $0/mo EC2 t3.micro + S3/CloudFront deployment.' },
-          ].map((f) => `
-            <div class="card"><div class="card-body stack-sm">
-              <div class="kpi-icon">${icon(f.ic, 19)}</div>
-              <h3 style="font-size:15.5px">${esc(f.title)}</h3>
-              <p style="color:var(--text-secondary);font-size:13px">${esc(f.desc)}</p>
-            </div></div>
-          `).join('')}
-        </div>
-      </section>
-
-      <section class="pub-section" id="tracks" style="padding-top:12px">
-        <div class="pub-section-head">
-          <div class="kicker">Tracks & Themes</div>
-          <h2>Build What Matters Most</h2>
-        </div>
-        <div class="grid-3">
-          ${tracks.map((t, i) => `
-            <div class="card"><div class="card-body stack-sm">
-              ${badge(`Track ${t.number || i + 1}`, 'blue')}
-              <h3 style="font-size:15px">${esc(t.name)}</h3>
-              <p style="color:var(--text-secondary);font-size:13px">${esc(t.description || t.desc || '')}</p>
-            </div></div>
-          `).join('')}
-        </div>
-        <div class="winner-banner" style="margin-top:20px">
-          <div class="winner-banner-head">
-            <div>
-              <div class="kicker" style="margin-bottom:4px">Awards & Winner Structure</div>
-              <h3 style="font-size:18px">Winner in Every Track + Overall Top 3</h3>
-              <p style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-                Every innovation track crowns its own champion alongside the grand overall podium across all 6 tracks.
-              </p>
+          <div class="mq-awards-strip" data-3d-reveal>
+            <div class="mq-awards-copy">
+              <div class="mq-kicker" style="margin-bottom:6px"><span>02</span> Awards &amp; Podium</div>
+              <h3>Winner in Every Track + Overall Top 3</h3>
+              <p>Grand podium across all 6 tracks, evaluated uniformly out of <strong>60 marks</strong> (6 criteria × 10 max each).</p>
             </div>
             <div class="winner-pill-row">
               <span class="winner-pill gold">1st Overall</span>
@@ -143,73 +347,135 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               <span class="winner-pill track">6 Track Winners</span>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="pub-section" id="schedule" style="padding-top:12px">
-        <div class="grid-sidebar-split">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Event Schedule (IST)</h2>
-                <p class="card-subtitle">All timestamps stored in UTC, displayed in Asia/Kolkata</p>
-              </div>
-              ${badge('24-Hour Run', 'navy')}
-            </div>
-            <div class="card-body timeline">
-              ${(data.schedule || []).map((s) => `
-                <div class="timeline-item">
-                  <div class="timeline-time">${esc(s.day_label)}<br /><span style="color:var(--text-muted);font-weight:500">${esc(fmtIst(s.starts_at, false))}</span></div>
-                  <div>
-                    <div class="row" style="gap:8px"><strong>${esc(s.title)}</strong>${badge(s.category, 'slate')}</div>
-                    <p style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">${esc(s.description || '')}</p>
-                    <p style="font-size:11.5px;color:var(--text-muted);margin-top:2px">${icon('lab', 12)} ${esc(s.venue)}</p>
-                  </div>
-                </div>
-              `).join('') || '<p style="color:var(--text-muted)">Schedule coming soon.</p>'}
-            </div>
+        <!-- 4. OPERATIONS BENTO WITH 3D SCROLL REVEAL -->
+        <section class="mq-section" id="architecture">
+          <div class="mq-section-head" data-3d-reveal>
+            <div class="mq-kicker"><span>03</span> Operating Architecture</div>
+            <h2 class="mq-h2">
+              Four role-scoped portals.<br />
+              <em>Zero clutter.</em>
+            </h2>
           </div>
 
-          <div class="card" id="updates">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Announcements</h2>
-                <p class="card-subtitle">Official updates from CodeZen leadership</p>
+          <div class="mq-bento">
+            ${[
+              { num: '01', ic: 'dashboard', span: 'is-wide', title: 'Admin Command Centre', desc: 'Live check-in, idempotent CSV import, team-wise lab capacity, coordinator shifts, judge progress, volunteers, incidents & append-only audit logs.' },
+              { num: '02', ic: 'movement', span: '', title: 'Lab-Only Movement', desc: 'Coordinators record participant IN/OUT strictly inside their assigned lab shift. Zero campus-gate or GPS tracking.' },
+              { num: '03', ic: 'judge', span: '', title: 'Judge Evaluation Portal', desc: 'Team-level isolation with uniform 6×10 = 60 rubric across every track, locked submissions & approved correction trail.' },
+              { num: '04', ic: 'qr', span: '', title: 'Participant My Venue Slip', desc: 'Strict venue-only access with manual refresh & 30-second cache — built to stay fast during Opening Ceremony spikes.' },
+              { num: '05', ic: 'users', span: '', title: 'Volunteers & Live Ops', desc: 'Standalone shift-based volunteer attendance, priority announcements, schedule control & incident escalation.' },
+              { num: '06', ic: 'cloud', span: 'is-wide', title: 'Zero-Card Cloud Stack', desc: 'Edge CDN frontend on Vercel, Node.js API & staff SSE on Render, and pooled PostgreSQL on Supabase (ap-south-1 Mumbai) with strict RLS lockdown.' },
+            ].map((f, idx) => `
+              <article class="mq-bento-card ${f.span}" data-3d-reveal style="--reveal-delay:${idx * 55}ms">
+                <div class="mq-bento-top">
+                  <span class="mq-bento-ic">${icon(f.ic, 19)}</span>
+                  <span class="mq-bento-idx">${f.num}</span>
+                </div>
+                <h3>${esc(f.title)}</h3>
+                <p>${esc(f.desc)}</p>
+              </article>
+            `).join('')}
+          </div>
+        </section>
+
+        <!-- 5. SCHEDULE TIMELINE & LIVE ANNOUNCEMENTS -->
+        <section class="mq-section" id="schedule">
+          <div class="mq-section-head" data-3d-reveal>
+            <div class="mq-kicker"><span>04</span> Run of Show • IST</div>
+            <h2 class="mq-h2">
+              24 hours,<br />
+              <em>choreographed.</em>
+            </h2>
+          </div>
+
+          <div class="mq-split">
+            <div class="mq-panel" data-3d-reveal>
+              <div class="mq-panel-head">
+                <div>
+                  <h3>Event Schedule</h3>
+                  <p>Stored in UTC, displayed in Asia/Kolkata</p>
+                </div>
+                ${badge('24-Hour Run', 'navy')}
+              </div>
+              <div class="timeline mq-timeline">
+                ${(data.schedule || []).map((s) => `
+                  <div class="timeline-item">
+                    <div class="timeline-time">${esc(s.day_label)}<br /><span style="color:var(--cb-faint);font-weight:500">${esc(fmtIst(s.starts_at, false))}</span></div>
+                    <div>
+                      <div class="row" style="gap:8px;flex-wrap:wrap"><strong>${esc(s.title)}</strong>${badge(s.category, 'slate')}</div>
+                      <p style="font-size:12.5px;color:var(--cb-muted);margin-top:4px">${esc(s.description || '')}</p>
+                      <p style="font-size:11.5px;color:var(--cb-faint);margin-top:4px">${icon('lab', 12)} ${esc(s.venue)}</p>
+                    </div>
+                  </div>
+                `).join('') || '<p style="color:var(--cb-muted)">Schedule coming soon.</p>'}
               </div>
             </div>
-            <div class="card-body stack-sm">
-              ${(data.announcements || []).map((a) => `
-                <div style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-subtle)">
-                  <div class="row-between" style="margin-bottom:4px">
-                    <strong style="font-size:13px">${esc(a.title)}</strong>
-                    ${a.priority === 'urgent' ? badge('Urgent', 'red') : a.priority === 'important' ? badge('Important', 'amber') : ''}
-                  </div>
-                  <p style="font-size:12.5px;color:var(--text-secondary)">${esc(a.message)}</p>
-                  <p style="font-size:11px;color:var(--text-muted);margin-top:5px">${esc(fmtIst(a.created_at))}</p>
+
+            <div class="mq-panel" id="updates" data-3d-reveal style="--reveal-delay:90ms">
+              <div class="mq-panel-head">
+                <div>
+                  <h3>Announcements</h3>
+                  <p>Official updates from CodeZen leadership</p>
                 </div>
-              `).join('') || '<p style="color:var(--text-muted)">No announcements yet.</p>'}
+                <span class="mq-pill-live"><span class="mq-live-dot" aria-hidden="true"></span> Live</span>
+              </div>
+              <div class="stack-sm">
+                ${(data.announcements || []).map((a) => `
+                  <div class="mq-notice">
+                    <div class="row-between" style="margin-bottom:5px;gap:8px">
+                      <strong style="font-size:13.5px">${esc(a.title)}</strong>
+                      ${a.priority === 'urgent' ? badge('Urgent', 'red') : a.priority === 'important' ? badge('Important', 'amber') : ''}
+                    </div>
+                    <p style="font-size:12.5px;color:var(--cb-muted)">${esc(a.message)}</p>
+                    <p style="font-size:11px;color:var(--cb-faint);margin-top:6px">${esc(fmtIst(a.created_at))}</p>
+                  </div>
+                `).join('') || '<p style="color:var(--cb-muted)">No announcements yet.</p>'}
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
 
-    <footer class="pub-footer">
-      <div class="pub-footer-inner">
-        <div>
-          <strong style="color:var(--gold-300);font-size:14px">SHASTRA COMMAND • SHASTRA 2027</strong>
-          <p style="color:var(--text-muted);margin-top:4px">Organised by Code<span class="codezen-accent">Zen</span>, CGC University Mohali • Reusable multi-edition platform (event_id isolated)</p>
+        <!-- 6. MASSIVE CLOSING KINETIC CTA -->
+        <section class="mq-finale" data-3d-reveal>
+          <div class="mq-finale-kicker">FEBRUARY 20–21, 2027 • CGC UNIVERSITY MOHALI</div>
+          <h2 class="mq-finale-title">
+            <span class="mq-stroke">READY TO</span>
+            <span class="mq-gold-text">BUILD?</span>
+          </h2>
+          <p>
+            Registration runs externally. Imported participants, coordinators, judges, and CodeZen leadership sign in below.
+          </p>
+          <button type="button" class="mq-btn-gold mq-btn-xl" id="finale-login-btn">
+            Open Command Portal ${icon('arrowRight', 18)}
+          </button>
+        </section>
+      </main>
+
+      <footer class="mq-footer">
+        <div class="mq-footer-inner">
+          <div>
+            <strong>SHASTRA COMMAND • SHASTRA 2027</strong>
+            <p>Organised by Code<span class="codezen-accent">Zen</span>, CGC University Mohali • Multi-edition event platform</p>
+          </div>
+          <div class="mq-footer-meta">Mind Over Weapon &nbsp;•&nbsp; Vercel + Render + Supabase</div>
         </div>
-        <div style="color:var(--text-muted)">Mind Over Weapon • Built for reliable event operations & AWS Free Tier hosting</div>
-      </div>
-    </footer>
+      </footer>
+    </div>
   `;
 
   container.querySelector('#pub-login-btn')?.addEventListener('click', onOpenLogin);
   container.querySelector('#hero-login-btn')?.addEventListener('click', onOpenLogin);
+  container.querySelector('#finale-login-btn')?.addEventListener('click', onOpenLogin);
+  mountScrollMotion(container);
 }
 
 export function renderLoginPage(container, { onBack, onLoggedIn }) {
+  if (activeScrollCleanup) {
+    activeScrollCleanup();
+    activeScrollCleanup = null;
+  }
   container.innerHTML = `
     <div class="auth-page">
       <aside class="auth-aside">
