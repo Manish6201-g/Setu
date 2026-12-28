@@ -6,7 +6,7 @@ import { CONFIG, WEB_DIR } from './config.mjs';
 import { initSchema, getEventIdFromReq, dbDriver } from './db.mjs';
 import { seedDatabase } from './seed.mjs';
 import { Router, readJsonBody, sendJson } from './router.mjs';
-import { getAuthUser, HttpError, requireAuth } from './security.mjs';
+import { getAuthUser, getClientIp, HttpError, requireAuth } from './security.mjs';
 import { addSseClient, getConnectedCount } from './realtime.mjs';
 import { registerAuthRoutes } from './modules/auth.mjs';
 import { registerOverviewRoutes } from './modules/overview.mjs';
@@ -129,7 +129,7 @@ export function createServer() {
 
     if (pathname.startsWith('/api/')) {
       try {
-        router.checkRateLimit(`api:${req.socket.remoteAddress || 'anon'}`, 300, 60_000);
+        router.checkRateLimit(`api:${getClientIp(req)}`, 300, 60_000);
         const match = router.match(req.method, pathname);
         if (!match) throw new HttpError(404, `Endpoint not found: ${req.method} ${pathname}`);
         req.params = match.params;

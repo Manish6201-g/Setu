@@ -26,6 +26,12 @@ export function hashToken(token) {
   return crypto.createHmac('sha256', CONFIG.sessionSecret).update(token).digest('hex');
 }
 
+export function getClientIp(req) {
+  const fwd = req?.headers?.['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim().slice(0, 64);
+  return req?.socket?.remoteAddress || 'anon';
+}
+
 export async function createSession(userId, req) {
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashToken(rawToken);
@@ -40,7 +46,7 @@ export async function createSession(userId, req) {
     userId,
     tokenHash,
     expiresAt,
-    req?.socket?.remoteAddress || null,
+    getClientIp(req),
     (req?.headers?.['user-agent'] || '').slice(0, 200),
     createdAt
   );

@@ -62,8 +62,6 @@ export function formatIst(isoUtc) {
 }
 
 export const MOVEMENT_REASONS = ['Refreshment', 'Washroom', 'Medical', 'Personal', 'Other'];
-export const TASK_STATUSES = ['Not Started', 'In Progress', 'Under Review', 'Completed', 'Blocked', 'Cancelled'];
-export const TASK_PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 export const INCIDENT_SEVERITIES = ['low', 'medium', 'high', 'critical'];
 export const INCIDENT_STATUSES = ['open', 'investigating', 'escalated', 'resolved', 'closed'];
 export const OFFICIAL_TRACKS = [

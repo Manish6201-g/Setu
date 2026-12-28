@@ -9,6 +9,7 @@ import {
   clearSessionCookie,
   requireAuth,
   requireRoles,
+  getClientIp,
   HttpError,
   getCoordinatorAssignments,
   getJudgeScope,
@@ -44,7 +45,7 @@ async function buildUserProfile(user, eventId) {
 export function registerAuthRoutes(router) {
   // Public login
   router.post('/api/v1/auth/login', async (req, res) => {
-    router.checkRateLimit(`login:${req.socket.remoteAddress || 'anon'}`, 30, 60_000);
+    router.checkRateLimit(`login:${getClientIp(req)}`, 30, 60_000);
     const email = asEmail(req.body?.email);
     const password = asString(req.body?.password, 'Password', { required: true, min: 4, max: 128 });
 
