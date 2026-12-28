@@ -99,11 +99,10 @@ const FAQ_ITEMS = [
   },
 ];
 
-const BIO_WORDS = [
-  'Built', 'for', '1,000+', 'participants', 'across', '24', 'continuous', 'hours', 'of', 'building',
-  '—', 'a', 'calm,', 'role-scoped', 'command', 'platform', 'for', 'teams,', 'lab', 'coordinators,',
-  'judges,', 'and', 'CodeZen', 'leadership.',
-];
+/* Hand-drawn SVG underline (exact floo.design .hl__line stroke-dashoffset mechanic) */
+function hlSpan(text) {
+  return `<span class="hl" data-hl-draw>${esc(text)}<svg class="hl__line" viewBox="0 0 120 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 10.5C34 4.2 82 3.1 118 9.2" /></svg></span>`;
+}
 
 let activeCleanup = null;
 
@@ -128,7 +127,6 @@ function initHalftoneCanvas(canvas, reduced) {
   let my = -999;
   let scrollP = 0.5;
   let t = 0;
-
   const section = canvas.parentElement;
 
   const resize = () => {
@@ -160,12 +158,12 @@ function initHalftoneCanvas(canvas, reduced) {
         const d2 = Math.hypot(x - cx2, y - cy2);
         const dm = mx >= 0 ? Math.hypot(x - mx, y - my) : 9999;
 
-        const w1 = Math.max(0, 1 - d1 / (w * 0.4));
-        const w2 = Math.max(0, 0.85 - d2 / (w * 0.35));
+        const w1 = Math.max(0, 1 - d1 / (w * 0.42));
+        const w2 = Math.max(0, 0.85 - d2 / (w * 0.36));
         const cursorBoost = Math.max(0, 1 - dm / 190);
-        const ripple = reduced ? 0 : Math.sin(d1 * 0.025 - t * 2.1) * 0.16 + Math.cos(x * 0.014 + y * 0.011 + t) * 0.1;
+        const ripple = reduced ? 0 : Math.sin(d1 * 0.024 - t * 2.0) * 0.16 + Math.cos(x * 0.014 + y * 0.011 + t) * 0.1;
 
-        const energy = w1 + w2 + ripple + cursorBoost * 1.1;
+        const energy = w1 + w2 + ripple + cursorBoost * 1.15;
         if (energy < 0.18) continue;
         const radius = Math.max(0.75, Math.min(5.2, energy * 2.35));
         ctx.fillStyle = cursorBoost > 0.2 ? '#4c4d61' : '#c6cad8';
@@ -179,27 +177,17 @@ function initHalftoneCanvas(canvas, reduced) {
   };
 
   const tick = () => {
-    if (!running || !inView || reduced) {
-      raf = 0;
-      return;
-    }
-    t += 0.022;
+    if (!running || !inView || reduced) { raf = 0; return; }
+    t += 0.02;
     draw();
     raf = requestAnimationFrame(tick);
-  };
-
-  const startLoop = () => {
-    if (!raf && inView && !reduced && running) raf = requestAnimationFrame(tick);
   };
 
   const io = new IntersectionObserver(
     (entries) => {
       inView = entries[0]?.isIntersecting ?? false;
-      if (inView) startLoop();
-      else if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
+      if (inView && !raf && !reduced && running) raf = requestAnimationFrame(tick);
+      else if (!inView && raf) { cancelAnimationFrame(raf); raf = 0; }
     },
     { threshold: 0.01 }
   );
@@ -211,10 +199,7 @@ function initHalftoneCanvas(canvas, reduced) {
     mx = e.clientX - rect.left;
     my = e.clientY - rect.top;
   };
-  const onLeave = () => {
-    mx = -999;
-    my = -999;
-  };
+  const onLeave = () => { mx = -999; my = -999; };
   const onScroll = () => {
     const rect = section.getBoundingClientRect();
     const vh = window.innerHeight || 800;
@@ -244,22 +229,82 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cleanups = [];
 
-  // 1. Live animated halftone dot-matrix wave + mouse ripple
-  const dotCanvas = root.querySelector('[data-dot-canvas]');
-  cleanups.push(initHalftoneCanvas(dotCanvas, reduced));
+  // 1. Live animated halftone dot-matrix wave + cursor ripple
+  cleanups.push(initHalftoneCanvas(root.querySelector('[data-dot-canvas]'), reduced));
 
-  // 2. Scroll-linked choreography: hero tilt-out, word-by-word bio reveal, 3D card spring, dark curtain & dock
+  // Elements
   const heroCopy = root.querySelector('[data-fd-hero]');
-  const bioEl = root.querySelector('[data-fd-bio]');
-  const bioWords = Array.from(root.querySelectorAll('[data-bio-word]'));
   const tiltCard = root.querySelector('[data-fd-tilt]');
   const bottomDock = root.querySelector('[data-fd-dock]');
-  const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
+  const revealSpacer = root.querySelector('[data-reveal-spacer]');
   const darkCurtain = root.querySelector('[data-fd-curtain]');
-  const floatingCols = Array.from(root.querySelectorAll('[data-float-col]'));
+  const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
-  // Pointer tilt override for the 3D showcase card
+  // Scroll-pinned 5-step ruler (matches floo.design .sl__pin!)
+  const rulerSection = root.querySelector('[data-ruler-scroll]');
+  const rulerTrack = root.querySelector('[data-ruler-track]');
+  const rulerGlider = root.querySelector('[data-ruler-glider]');
+  const rulerBtns = Array.from(root.querySelectorAll('[data-step-btn]'));
+  const stepBody = root.querySelector('[data-step-body]');
+  const stepNum = root.querySelector('[data-step-num]');
+  const stepTitle = root.querySelector('[data-step-title]');
+  const stepDesc = root.querySelector('[data-step-desc]');
+  const stepMeta = root.querySelector('[data-step-meta]');
+
+  let activeStep = 0;
+  let manualLockUntil = 0;
+
+  const moveGlider = (btn) => {
+    if (!rulerGlider || !rulerTrack || !btn) return;
+    rulerGlider.style.width = `${btn.offsetWidth}px`;
+    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
+  };
+
+  const setStep = (idx, animateText = true) => {
+    if (idx === activeStep && animateText) return;
+    const step = JOURNEY_STEPS[idx];
+    if (!step) return;
+    activeStep = idx;
+    rulerBtns.forEach((b, i) => {
+      b.classList.toggle('is-active', i === idx);
+      b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
+    });
+    moveGlider(rulerBtns[idx]);
+    const apply = () => {
+      if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
+      if (stepTitle) {
+        stepTitle.textContent = step.title;
+        if (animateText && !reduced) {
+          stepTitle.classList.remove('is-sharpen');
+          void stepTitle.offsetWidth;
+          stepTitle.classList.add('is-sharpen');
+        }
+      }
+      if (stepDesc) stepDesc.textContent = step.desc;
+      if (stepMeta) stepMeta.textContent = step.meta;
+    };
+    if (!animateText || reduced || !stepBody) { apply(); return; }
+    stepBody.classList.add('is-swapping');
+    setTimeout(() => {
+      apply();
+      stepBody.classList.remove('is-swapping');
+    }, 140);
+  };
+
+  requestAnimationFrame(() => moveGlider(rulerBtns[0]));
+  const onResizeRuler = () => moveGlider(rulerBtns[activeStep] || rulerBtns[0]);
+  window.addEventListener('resize', onResizeRuler, { passive: true });
+  cleanups.push(() => window.removeEventListener('resize', onResizeRuler));
+
+  rulerBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      manualLockUntil = performance.now() + 1800;
+      setStep(Number(btn.dataset.stepBtn), true);
+    });
+  });
+
+  // Pointer tilt for 3D highlight showcase card
   let hoverRx = 0;
   let hoverRy = 0;
   if (tiltCard && !reduced) {
@@ -272,13 +317,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       hoverRy = px * 14;
       tiltCard.style.setProperty('--mx', `${((px + 0.5) * 100).toFixed(1)}%`);
       tiltCard.style.setProperty('--my', `${((py + 0.5) * 100).toFixed(1)}%`);
-      updateScroll();
     };
-    const onCardLeave = () => {
-      hoverRx = 0;
-      hoverRy = 0;
-      updateScroll();
-    };
+    const onCardLeave = () => { hoverRx = 0; hoverRy = 0; };
     tiltCard.addEventListener('pointermove', onCardMove);
     tiltCard.addEventListener('pointerleave', onCardLeave);
     cleanups.push(() => {
@@ -287,61 +327,68 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
+  // Smooth lerped scroll-driven choreography (Lenis-like lerp: 0.1 feel!)
+  const srEaseOutQuart = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 4);
+  let targetY = window.scrollY || 0;
+  let smoothY = targetY;
   let raf = 0;
-  const updateScroll = () => {
+  let running = true;
+
+  const renderFrame = () => {
     raf = 0;
-    if (!root.querySelector('.fd-landing')) {
+    if (!running || !root.querySelector('.fd-landing')) {
       teardownLanding();
       return;
     }
-    const y = window.scrollY || 0;
+    targetY = window.scrollY || 0;
+    smoothY = reduced ? targetY : smoothY + (targetY - smoothY) * 0.12;
+    if (Math.abs(targetY - smoothY) < 0.35) smoothY = targetY;
     const vh = window.innerHeight || 800;
 
-    // Hero subtle depth pullback
+    // A. Pinned Hero translate + subtle depth scale (mirrors floo.design .hero-copy scroll translate)
     if (!reduced && heroCopy) {
-      const p = Math.min(1, y / (vh * 0.85));
-      heroCopy.style.transform = `perspective(1200px) translate3d(0, ${(-p * 38).toFixed(1)}px, 0) rotateX(${(p * 6).toFixed(2)}deg) scale(${(1 - p * 0.045).toFixed(3)})`;
-      heroCopy.style.opacity = String(Math.max(0.18, 1 - p * 0.72).toFixed(3));
+      const p = Math.min(1, smoothY / (vh * 0.9));
+      heroCopy.style.transform = `translate3d(0, ${(-p * 110).toFixed(1)}px, 0) scale(${(1 - p * 0.05).toFixed(3)})`;
+      heroCopy.style.opacity = String(Math.max(0.12, 1 - p * 0.92).toFixed(3));
     }
 
-    // Word-by-word scroll-progress bio highlight (signature floo.design hl-armed effect!)
-    if (bioEl && bioWords.length) {
-      if (reduced) {
-        bioWords.forEach((w) => w.classList.add('is-lit'));
-      } else {
-        const br = bioEl.getBoundingClientRect();
-        const prog = Math.min(1, Math.max(0, (vh * 0.88 - br.top) / (vh * 0.52)));
-        const litCount = Math.round(prog * bioWords.length);
-        bioWords.forEach((w, i) => w.classList.toggle('is-lit', i < litCount));
-      }
-    }
-
-    // 3D showcase card scroll + hover tilt
+    // B. 3D Highlight Showcase Card (--rl-tilt scroll rotation)
     if (!reduced && tiltCard) {
       const r = tiltCard.getBoundingClientRect();
       const mid = (vh * 0.5 - (r.top + r.height * 0.5)) / vh;
-      const rx = Math.max(-14, Math.min(14, mid * 12 + hoverRx));
-      const ry = Math.max(-16, Math.min(16, 7 - mid * 7 + hoverRy));
-      tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(-2deg)`;
+      const rx = Math.max(-12, Math.min(12, mid * 10 + hoverRx));
+      const ry = Math.max(-14, Math.min(14, 7 - mid * 7 + hoverRy));
+      const rz = -2.2 + mid * 2.4;
+      tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
     }
 
-    // Subtle scroll parallax layered on top of continuous 3D marquee columns in the dark curtain
-    if (!reduced && darkCurtain && floatingCols.length) {
-      const cr = darkCurtain.getBoundingClientRect();
-      const p = Math.min(1.2, Math.max(-0.2, (vh - cr.top) / (vh + cr.height)));
-      floatingCols.forEach((col, i) => {
-        const dir = i % 2 === 0 ? -1 : 1;
-        col.style.setProperty('--parallax-y', `${((p - 0.5) * dir * (48 + i * 12)).toFixed(1)}px`);
-      });
+    // C. Scroll-pinned 5-Step Ruler progression
+    if (rulerSection && performance.now() > manualLockUntil) {
+      const rr = rulerSection.getBoundingClientRect();
+      const scrollable = Math.max(1, rr.height - vh);
+      if (rr.top <= 40 && rr.bottom >= vh * 0.35) {
+        const prog = Math.min(0.999, Math.max(0, -rr.top / scrollable));
+        const idx = Math.floor(prog * JOURNEY_STEPS.length);
+        if (idx !== activeStep) setStep(idx, true);
+      }
     }
 
-    // Hide floating bottom dock once the dark finale curtain enters view
-    if (bottomDock && darkCurtain) {
-      const cr = darkCurtain.getBoundingClientRect();
-      bottomDock.classList.toggle('is-dimmed', cr.top < vh * 0.88);
+    // D. Reveal Curtain entrance (fixed dark 3D mirrored ribbon wall behind .fd-sheet!)
+    if (revealSpacer && darkCurtain) {
+      const sr = revealSpacer.getBoundingClientRect();
+      const exposed = Math.min(1, Math.max(0, (vh - sr.top) / Math.max(1, sr.height)));
+      darkCurtain.classList.toggle('is-revealed', exposed > 0.02);
+      if (!reduced) {
+        const eased = srEaseOutQuart(exposed);
+        // Dolly matches floo.design Bi config: 0.4 * perspective * (1 - sr(progress))
+        const dolly = (1 - eased) * 140;
+        darkCurtain.style.setProperty('--curtain-dolly', `${dolly.toFixed(1)}px`);
+        darkCurtain.style.setProperty('--curtain-op', String(Math.min(1, 0.3 + eased * 0.7).toFixed(3)));
+      }
+      if (bottomDock) bottomDock.classList.toggle('is-dimmed', exposed > 0.14);
     }
 
-    // Active section highlight inside floating bottom dock
+    // E. Dock active section spy
     let activeId = '';
     for (const s of scrollSections) {
       if (!s.el) continue;
@@ -349,63 +396,46 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       if (rect.top <= vh * 0.45 && rect.bottom >= vh * 0.2) activeId = s.id;
     }
     dockLinks.forEach((a) => a.classList.toggle('is-active', a.dataset.dockLink === activeId));
+
+    if (Math.abs(targetY - smoothY) > 0.35) raf = requestAnimationFrame(renderFrame);
   };
 
-  const onScroll = () => {
-    if (!raf) raf = requestAnimationFrame(updateScroll);
-  };
-  window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
+  const kick = () => { if (!raf && running) raf = requestAnimationFrame(renderFrame); };
+  window.addEventListener('scroll', kick, { passive: true });
+  window.addEventListener('resize', kick, { passive: true });
   cleanups.push(() => {
+    running = false;
     if (raf) cancelAnimationFrame(raf);
-    window.removeEventListener('scroll', onScroll);
-    window.removeEventListener('resize', onScroll);
+    window.removeEventListener('scroll', kick);
+    window.removeEventListener('resize', kick);
   });
-  updateScroll();
+  kick();
 
-  // 3. Magnetic subtle hover lift on glossy CTA pills
-  if (!reduced) {
-    root.querySelectorAll('[data-magnetic]').forEach((btn) => {
-      const onMove = (e) => {
-        if (e.pointerType !== 'mouse') return;
-        const r = btn.getBoundingClientRect();
-        const x = ((e.clientX - r.left) / r.width - 0.5) * 10;
-        const y = ((e.clientY - r.top) / r.height - 0.5) * 8;
-        btn.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      };
-      const onLeave = () => { btn.style.transform = ''; };
-      btn.addEventListener('pointermove', onMove);
-      btn.addEventListener('pointerleave', onLeave);
-      cleanups.push(() => {
-        btn.removeEventListener('pointermove', onMove);
-        btn.removeEventListener('pointerleave', onLeave);
-      });
-    });
-  }
-
-  // 4. Staggered reveal observer for cards & sections
+  // 3. Staggered reveal-sharpen & hand-drawn SVG underline IntersectionObserver
   const reveals = Array.from(root.querySelectorAll('[data-fd-reveal]'));
+  const hlEls = Array.from(root.querySelectorAll('[data-hl-draw]'));
   if (reduced) {
     reveals.forEach((el) => el.classList.add('is-in'));
+    hlEls.forEach((el) => el.classList.add('is-on'));
   } else {
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((e) => {
           if (e.isIntersecting) {
             e.target.classList.add('is-in');
+            e.target.classList.add('is-on');
             io.unobserve(e.target);
           }
         });
       },
-      { threshold: 0.12, rootMargin: '0px 0px -28px 0px' }
+      { threshold: 0.14, rootMargin: '0px 0px -30px 0px' }
     );
-    reveals.forEach((el) => io.observe(el));
+    [...reveals, ...hlEls].forEach((el) => io.observe(el));
     cleanups.push(() => io.disconnect());
   }
 
-  // 5. Highlight carousel with smooth cross-fade + slide transition
+  // 4. Optical Blur-Out / Sharpen Carousel (matches floo.design rl-blur-out & rl-sharpen!)
   let hIdx = 0;
-  const hlStage = root.querySelector('[data-hl-stage]');
   const hQuote = root.querySelector('[data-hl-quote]');
   const hBy = root.querySelector('[data-hl-by]');
   const hRole = root.querySelector('[data-hl-role]');
@@ -419,76 +449,42 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       if (hRole) hRole.textContent = item.role;
       if (hCount) hCount.textContent = `${hIdx + 1} of ${HIGHLIGHTS.length}`;
     };
-    if (reduced || !hlStage) {
-      apply();
-      return;
-    }
-    hlStage.style.opacity = '0';
-    hlStage.style.transform = `translate3d(${dir > 0 ? -14 : 14}px, 0, 0)`;
+    if (reduced || !hQuote) { apply(); return; }
+    hQuote.classList.remove('is-sharpen');
+    hQuote.classList.add('is-blur-out');
+    // Subtle card tilt bump matching transition: rotate .9s var(--ease)
+    if (tiltCard) tiltCard.dataset.turn = String(hIdx % 2 === 0 ? -1 : 1);
     setTimeout(() => {
       apply();
-      hlStage.style.transform = `translate3d(${dir > 0 ? 14 : -14}px, 0, 0)`;
-      requestAnimationFrame(() => {
-        hlStage.style.opacity = '1';
-        hlStage.style.transform = 'translate3d(0, 0, 0)';
-      });
-    }, 170);
+      hQuote.classList.remove('is-blur-out');
+      void hQuote.offsetWidth;
+      hQuote.classList.add('is-sharpen');
+    }, 220);
   };
   root.querySelector('[data-hl-prev]')?.addEventListener('click', () => switchHl(-1));
   root.querySelector('[data-hl-next]')?.addEventListener('click', () => switchHl(1));
 
-  // 6. Interactive 5-Step Ruler with physically gliding dark pill + animated content swap
-  const rulerTrack = root.querySelector('[data-ruler-track]');
-  const rulerGlider = root.querySelector('[data-ruler-glider]');
-  const rulerBtns = Array.from(root.querySelectorAll('[data-step-btn]'));
-  const stepBody = root.querySelector('[data-step-body]');
-  const stepNum = root.querySelector('[data-step-num]');
-  const stepTitle = root.querySelector('[data-step-title]');
-  const stepDesc = root.querySelector('[data-step-desc]');
-  const stepMeta = root.querySelector('[data-step-meta]');
-
-  const moveGlider = (btn) => {
-    if (!rulerGlider || !rulerTrack || !btn) return;
-    rulerGlider.style.width = `${btn.offsetWidth}px`;
-    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
-  };
-  requestAnimationFrame(() => moveGlider(rulerBtns[0]));
-  const onResizeRuler = () => {
-    const activeBtn = rulerBtns.find((b) => b.classList.contains('is-active')) || rulerBtns[0];
-    moveGlider(activeBtn);
-  };
-  window.addEventListener('resize', onResizeRuler, { passive: true });
-  cleanups.push(() => window.removeEventListener('resize', onResizeRuler));
-
-  rulerBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.stepBtn);
-      const step = JOURNEY_STEPS[idx];
-      if (!step) return;
-      rulerBtns.forEach((b, i) => {
-        b.classList.toggle('is-active', i === idx);
-        b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
-      });
-      moveGlider(btn);
-      const apply = () => {
-        if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
-        if (stepTitle) stepTitle.textContent = step.title;
-        if (stepDesc) stepDesc.textContent = step.desc;
-        if (stepMeta) stepMeta.textContent = step.meta;
+  // 5. Magnetic hover on primary CTAs
+  if (!reduced) {
+    root.querySelectorAll('[data-magnetic]').forEach((btn) => {
+      const onMove = (e) => {
+        if (e.pointerType !== 'mouse') return;
+        const r = btn.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width - 0.5) * 9;
+        const y = ((e.clientY - r.top) / r.height - 0.5) * 7;
+        btn.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
       };
-      if (reduced || !stepBody) {
-        apply();
-        return;
-      }
-      stepBody.classList.add('is-swapping');
-      setTimeout(() => {
-        apply();
-        stepBody.classList.remove('is-swapping');
-      }, 150);
+      const onLeave = () => { btn.style.transform = ''; };
+      btn.addEventListener('pointermove', onMove);
+      btn.addEventListener('pointerleave', onLeave);
+      cleanups.push(() => {
+        btn.removeEventListener('pointermove', onMove);
+        btn.removeEventListener('pointerleave', onLeave);
+      });
     });
-  });
+  }
 
-  // 7. Pointer glow coordinates on track cards
+  // 6. Track card pointer radial glow
   if (!reduced) {
     root.querySelectorAll('.fd-track-card').forEach((card) => {
       const onMove = (e) => {
@@ -502,10 +498,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
-  // 8. Portal login triggers & scroll-to-top emblem
-  root.querySelectorAll('[data-open-login]').forEach((el) => {
-    el.addEventListener('click', onOpenLogin);
-  });
+  // 7. Login & Back-to-top
+  root.querySelectorAll('[data-open-login]').forEach((el) => el.addEventListener('click', onOpenLogin));
   root.querySelector('[data-dock-top]')?.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   });
@@ -528,8 +522,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
   const teamsCount = data.stats?.teamsCount ?? 0;
   const labsCount = data.stats?.labsCount ?? 6;
 
-  // Build seamless duplicated columns for continuous vertical 3D marquee curtain
-  const curtainCards = [
+  // Build mirrored 3D ribbon cards (matches floo.design Bi config: 3 ribbons per side, perspective 350px, 20deg wall)
+  const ribbonItems = [
     { k: 'SHASTRA 2027', v: 'Mind Over Weapon', img: true },
     { k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
     { k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
@@ -540,29 +534,36 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
     { k: 'BUILD', v: '24 Continuous Hours' },
     { k: 'TRACK 05', v: tracks[4]?.name || 'FinTech & EdTech' },
     { k: 'TRACK 06', v: tracks[5]?.name || 'Open Innovation' },
-    { k: 'SCALE', v: '1,000+ Target' },
-    { k: 'HOSTING', v: 'Vercel · Render · Supabase' },
   ];
 
-  const colMarkup = (indices) => {
+  const makeRibbon = (indices) => {
     const cards = indices
       .map((i) => {
-        const c = curtainCards[i % curtainCards.length];
-        if (c.img) {
-          return `<div class="fd-float-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" alt="" /></div>`;
-        }
-        return `<div class="fd-float-card"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
+        const c = ribbonItems[i % ribbonItems.length];
+        if (c.img) return `<div class="fd-rib-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" alt="" /></div>`;
+        return `<div class="fd-rib-card"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
       })
       .join('');
-    // Duplicate chunk for seamless infinite loop
-    return `<div class="fd-marquee-chunk">${cards}</div><div class="fd-marquee-chunk" aria-hidden="true">${cards}</div>`;
+    return `<div class="fd-rib-chunk">${cards}</div><div class="fd-rib-chunk" aria-hidden="true">${cards}</div>`;
   };
 
   container.innerHTML = `
-    <div class="fd-landing" id="top">
+    <div class="fd-landing hl-armed" id="top">
+      <!-- Real SVG Liquid Gooey Filter (exact floo.design feGaussianBlur + feColorMatrix trick!) -->
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+          <filter id="fd-goo">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="6.5" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+          </filter>
+        </defs>
+      </svg>
+
+      <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. MINIMAL CENTERED HERO (staggered rise + sheen buttons) -->
+          <!-- 1. MINIMAL CENTERED HERO -->
           <section class="fd-hero">
             <div class="fd-hero-inner" data-fd-hero>
               <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
@@ -577,8 +578,8 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
                 </span>
               </div>
 
-              <h1 class="fd-h1">
-                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:160ms">Mind Over Weapon</span></span>
+              <h1 class="fd-h1 fd-sharpen-in">
+                <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:150ms">Mind Over Weapon</span></span>
                 <span class="fd-line-mask"><span class="fd-line-rise" style="--ed:240ms">24-hour hackathon</span></span>
               </h1>
 
@@ -594,10 +595,10 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               <p class="fd-mono-note fd-enter" style="--ed:420ms">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
             </div>
 
-            <!-- Scroll-driven word-by-word highlight bio (floo.design hl-armed effect!) -->
-            <div class="fd-intro-bio" data-fd-bio>
+            <div class="fd-intro-bio" data-fd-reveal>
               <p>
-                ${BIO_WORDS.map((w) => `<span class="fd-bio-word" data-bio-word>${esc(w)}</span>`).join(' ')}
+                Built for ${hlSpan('1,000+ participants')} across 24 continuous hours of building —
+                a calm, role-scoped command platform for teams, lab coordinators, judges, and CodeZen leadership.
               </p>
             </div>
 
@@ -611,12 +612,12 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </nav>
           </section>
 
-          <!-- 2. FEATURED 6 OFFICIAL TRACKS (staggered lift + cursor radial glow) -->
+          <!-- 2. FEATURED 6 OFFICIAL TRACKS -->
           <section class="fd-wrap fd-section" id="tracks">
             <div class="fd-section-top" data-fd-reveal>
               <div>
                 <p class="fd-eyebrow-mono">Tracks &amp; Themes • 06 Arenas</p>
-                <h2 class="fd-h2">Build what matters most.</h2>
+                <h2 class="fd-h2 fd-reveal-blur">Build what ${hlSpan('matters most.')}</h2>
               </div>
               <p class="fd-sub">
                 Every track crowns its own champion alongside <strong>1st, 2nd &amp; 3rd Overall</strong> —
@@ -659,7 +660,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 3. ANIMATED HALFTONE DOT-MATRIX WAVE + 3D CARD + SLIDING CAROUSEL -->
+          <!-- 3. HALFTONE DOT-MATRIX WAVE + TILTED 3D CARD + OPTICAL BLUR/SHARPEN CAROUSEL -->
           <section class="fd-rl" id="highlights" aria-label="Event highlights">
             <canvas class="fd-dot-canvas" data-dot-canvas aria-hidden="true"></canvas>
             <div class="fd-wrap fd-rl-inner">
@@ -681,12 +682,10 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
               </div>
 
               <div class="fd-hl-box">
-                <div class="fd-hl-stage" data-hl-stage>
-                  <blockquote class="fd-hl-quote" data-hl-quote>“${esc(HIGHLIGHTS[0].quote)}”</blockquote>
-                  <div class="fd-hl-meta">
-                    <strong data-hl-by>${esc(HIGHLIGHTS[0].by)}</strong>
-                    <span data-hl-role>${esc(HIGHLIGHTS[0].role)}</span>
-                  </div>
+                <blockquote class="fd-hl-quote" data-hl-quote>“${esc(HIGHLIGHTS[0].quote)}”</blockquote>
+                <div class="fd-hl-meta">
+                  <strong data-hl-by>${esc(HIGHLIGHTS[0].by)}</strong>
+                  <span data-hl-role>${esc(HIGHLIGHTS[0].role)}</span>
                 </div>
                 <div class="fd-hl-controls">
                   <span class="fd-mono-muted" data-hl-count>1 of ${HIGHLIGHTS.length}</span>
@@ -699,38 +698,43 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 4. INTERACTIVE 5-STEP RULER WITH TRAVELLING GLIDING PILL -->
-          <section class="fd-wrap fd-section" id="process">
-            <div class="fd-center-head" data-fd-reveal>
-              <h2 class="fd-h2-split">
-                <strong>5 steps</strong> <span>from registration to winners</span>
-              </h2>
-            </div>
+          <!-- 4. STICKY SCROLL-PINNED 5-STEP RULER (exact floo.design .sl__pin!) -->
+          <section class="fd-ruler-scroll" id="process" data-ruler-scroll>
+            <div class="fd-ruler-pin">
+              <div class="fd-wrap">
+                <div class="fd-center-head" data-fd-reveal>
+                  <h2 class="fd-h2-split fd-reveal-blur">
+                    <strong>5 steps</strong> <span>from ${hlSpan('registration to winners')}</span>
+                  </h2>
+                  <p class="fd-mono-note" style="margin-top:10px">Scroll or click any step</p>
+                </div>
 
-            <div class="fd-ruler-wrap" data-fd-reveal>
-              <div class="fd-ruler" data-ruler-track role="group" aria-label="Hackathon flow steps">
-                <span class="fd-ruler-glider" data-ruler-glider aria-hidden="true"></span>
-                ${JOURNEY_STEPS.map((s, i) => `
-                  <button
-                    type="button"
-                    class="fd-ruler-step ${i === 0 ? 'is-active' : ''}"
-                    data-step-btn="${i}"
-                    aria-pressed="${i === 0 ? 'true' : 'false'}"
-                  >
-                    <span class="fd-ruler-num">${s.n}</span>
-                    <span class="fd-ruler-lbl">${esc(s.label)}</span>
-                  </button>
-                `).join('')}
-              </div>
-
-              <div class="fd-step-card">
-                <div class="fd-step-body" data-step-body>
-                  <div class="fd-step-meta-row">
-                    <span class="fd-mono-tag" data-step-num>01 / 05</span>
-                    <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                <div class="fd-ruler-wrap">
+                  <div class="fd-ruler" data-ruler-track role="group" aria-label="Hackathon flow steps">
+                    <span class="fd-ruler-glider" data-ruler-glider aria-hidden="true"></span>
+                    ${JOURNEY_STEPS.map((s, i) => `
+                      <button
+                        type="button"
+                        class="fd-ruler-step ${i === 0 ? 'is-active' : ''}"
+                        data-step-btn="${i}"
+                        aria-pressed="${i === 0 ? 'true' : 'false'}"
+                      >
+                        <span class="fd-ruler-num">${s.n}</span>
+                        <span class="fd-ruler-lbl">${esc(s.label)}</span>
+                      </button>
+                    `).join('')}
                   </div>
-                  <h3 data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
-                  <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
+
+                  <div class="fd-step-card">
+                    <div class="fd-step-body" data-step-body>
+                      <div class="fd-step-meta-row">
+                        <span class="fd-mono-tag" data-step-num>01 / 05</span>
+                        <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                      </div>
+                      <h3 class="fd-step-title" data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
+                      <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -741,7 +745,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             <div class="fd-section-top" data-fd-reveal>
               <div>
                 <p class="fd-eyebrow-mono">Platform Architecture</p>
-                <h2 class="fd-h2">Operations, in practice.</h2>
+                <h2 class="fd-h2 fd-reveal-blur">Operations, in practice.</h2>
               </div>
               <p class="fd-sub">Four role-scoped portals with zero clutter and strict backend isolation.</p>
             </div>
@@ -784,7 +788,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             <div class="fd-section-top" data-fd-reveal>
               <div>
                 <p class="fd-eyebrow-mono">Run of Show • Asia/Kolkata</p>
-                <h2 class="fd-h2">24-hour schedule.</h2>
+                <h2 class="fd-h2 fd-reveal-blur">24-hour schedule.</h2>
               </div>
               <p class="fd-sub">All timestamps stored in UTC and displayed live in IST.</p>
             </div>
@@ -841,7 +845,7 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
             <div class="fd-faq-layout">
               <div data-fd-reveal>
                 <p class="fd-eyebrow-mono">Before we start</p>
-                <h2 class="fd-h2">FAQ.</h2>
+                <h2 class="fd-h2 fd-reveal-blur">FAQ.</h2>
                 <p class="fd-sub" style="margin-top:10px">Quick answers for participants, coordinators, and judges.</p>
               </div>
               <div class="fd-faq-list" data-fd-reveal>
@@ -871,20 +875,19 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
         </footer>
       </div>
 
-      <!-- 9. CONTINUOUS INFINITE 3D MARQUEE FLOATING CARD CURTAIN -->
+      <!-- TRANSPARENT SPACER: scrolling past .fd-sheet uncovers the FIXED dark 3D wall underneath! -->
+      <div class="fd-reveal-spacer" data-reveal-spacer aria-hidden="true"></div>
+
+      <!-- 9. FIXED UNDERLAY DARK 3D MIRRORED RIBBON WALL (exact floo.design Bi config: wall 20deg, perspective 350px!) -->
       <section class="fd-dark-curtain" data-fd-curtain aria-label="Open Command Portal">
-        <div class="fd-float-grid" aria-hidden="true">
-          <div class="fd-float-col" data-float-col="0">
-            <div class="fd-marquee-track is-up">${colMarkup([0, 1, 2, 3])}</div>
+        <div class="fd-rib-stage" aria-hidden="true">
+          <div class="fd-rib-wall is-left">
+            <div class="fd-rib-lane is-l1">${makeRibbon([0, 1, 2, 3, 4])}</div>
+            <div class="fd-rib-lane is-l2">${makeRibbon([5, 6, 7, 8, 9])}</div>
           </div>
-          <div class="fd-float-col" data-float-col="1">
-            <div class="fd-marquee-track is-down">${colMarkup([4, 5, 6, 0])}</div>
-          </div>
-          <div class="fd-float-col" data-float-col="2">
-            <div class="fd-marquee-track is-up-slow">${colMarkup([7, 8, 9, 10])}</div>
-          </div>
-          <div class="fd-float-col" data-float-col="3">
-            <div class="fd-marquee-track is-down-slow">${colMarkup([11, 3, 5, 1])}</div>
+          <div class="fd-rib-wall is-right">
+            <div class="fd-rib-lane is-r1">${makeRibbon([3, 8, 0, 6, 1])}</div>
+            <div class="fd-rib-lane is-r2">${makeRibbon([9, 4, 2, 7, 5])}</div>
           </div>
         </div>
         <div class="fd-curtain-vignette" aria-hidden="true"></div>
@@ -903,21 +906,28 @@ export async function renderPublicLanding(container, { onOpenLogin }) {
         </div>
       </section>
 
-      <!-- 10. FLOATING BOTTOM GOOEY PILL DOCK -->
-      <nav class="fd-dock" data-fd-dock aria-label="Floating navigation">
-        <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
-          <img src="/assets/shastra-logo.jpg?v=2" alt="" />
-        </button>
-        <div class="fd-dock-links">
-          <a href="#tracks" data-dock-link="tracks">Tracks</a>
-          <span aria-hidden="true">|</span>
-          <a href="#process" data-dock-link="process">Process</a>
-          <span aria-hidden="true">|</span>
-          <a href="#schedule" data-dock-link="schedule">Schedule</a>
+      <!-- 10. REAL LIQUID GOOEY BOTTOM PILL DOCK (SVG feGaussianBlur + feColorMatrix!) -->
+      <nav class="fd-dock-wrap" data-fd-dock aria-label="Floating navigation">
+        <div class="fd-dock-goo" aria-hidden="true">
+          <span class="fd-blob is-logo"></span>
+          <span class="fd-blob is-nav"></span>
+          <span class="fd-blob is-cta"></span>
         </div>
-        <button type="button" class="fd-dock-cta fd-sheen" data-open-login>
-          ${icon('login', 13)} Sign In
-        </button>
+        <div class="fd-dock-content">
+          <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
+            <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+          </button>
+          <div class="fd-dock-links">
+            <a href="#tracks" data-dock-link="tracks">Tracks</a>
+            <span aria-hidden="true">|</span>
+            <a href="#process" data-dock-link="process">Process</a>
+            <span aria-hidden="true">|</span>
+            <a href="#schedule" data-dock-link="schedule">Schedule</a>
+          </div>
+          <button type="button" class="fd-dock-cta fd-sheen" data-open-login>
+            ${icon('login', 13)} Sign In
+          </button>
+        </div>
       </nav>
     </div>
   `;
