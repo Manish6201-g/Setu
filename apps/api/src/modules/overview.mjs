@@ -8,18 +8,13 @@ import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
 import { requirePermission } from '../rbac.mjs';
 
 export function registerOverviewRoutes(router) {
-  // Public event info for landing page (non-sensitive, 60s in-memory cached BEFORE any DB lookup!)
-  router.get('/api/v1/public/event', async (req) => {
-    const requested = String(req.headers?.['x-event-id'] || req.query?.eventId || '').trim();
-    const fastKey = `public:${requested || 'active'}`;
-    const fastHit = cacheGet(fastKey);
-    if (fastHit) return fastHit;
+  // Singleflight in-flight map + stale-while-revalidate snapshot prevents cache stampedes at 1,000+ users!
+  const publicInFlight = new Map();
+  const publicStale = new Map();
 
+  async function loadPublicEventPayload(requested, req) {
     const eventId = await getEventIdFromReq(req);
     if (!eventId) return { event: null, schedule: [], stats: {} };
-    const cacheKey = `public:${eventId}`;
-    const cached = cacheGet(cacheKey);
-    if (cached) return cacheSet(fastKey, cached, 60_000);
 
     const event = await db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId);
     const schedule = await db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId);
@@ -42,8 +37,29 @@ export function registerOverviewRoutes(router) {
       appearance,
       stats: { teamsCount, labsCount, seatsTotal },
     };
-    cacheSet(cacheKey, payload, 60_000);
-    return cacheSet(fastKey, payload, 60_000);
+    const fastKey = `public:${requested || 'active'}`;
+    cacheSet(`public:${eventId}`, payload, 60_000);
+    cacheSet(fastKey, payload, 60_000);
+    publicStale.set(fastKey, payload);
+    return payload;
+  }
+
+  // Public event info for landing page (cache-first + singleflight + stale-while-revalidate!)
+  router.get('/api/v1/public/event', async (req) => {
+    const requested = String(req.headers?.['x-event-id'] || req.query?.eventId || '').trim();
+    const fastKey = `public:${requested || 'active'}`;
+    const fastHit = cacheGet(fastKey);
+    if (fastHit) return fastHit;
+
+    // If a stale snapshot exists, return it IMMEDIATELY (0ms DB wait) and refresh once in background
+    const stale = publicStale.get(fastKey);
+    if (!publicInFlight.has(fastKey)) {
+      const p = loadPublicEventPayload(requested, req).finally(() => publicInFlight.delete(fastKey));
+      publicInFlight.set(fastKey, p);
+      if (stale) p.catch(() => {});
+    }
+    if (stale) return stale;
+    return publicInFlight.get(fastKey);
   });
 
   // Update global public + portal theme/palette (Admin only, stored in event_settings)
@@ -69,6 +85,7 @@ export function registerOverviewRoutes(router) {
     await upsert('ui_theme', theme);
     await upsert('ui_palette', paletteRaw);
     cacheInvalidatePrefix('public:');
+    publicStale.clear();
 
     await logAudit({
       eventId,
@@ -109,6 +126,7 @@ export function registerOverviewRoutes(router) {
     ).run(id, code, name, theme, organiser, venue, startsAt, endsAt, nowIsoUtc());
 
     cacheInvalidatePrefix('public:');
+    publicStale.clear();
     await logAudit({
       eventId: id,
       actor,
@@ -134,6 +152,7 @@ export function registerOverviewRoutes(router) {
       name, theme, venue, status, ev.id
     );
     cacheInvalidatePrefix('public:');
+    publicStale.clear();
     await logAudit({
       eventId: ev.id,
       actor,
