@@ -1,22 +1,31 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { CONFIG, nowIsoUtc, ADMIN_ROLES } from './config.mjs';
 import { db } from './db.mjs';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 export function newId() {
   return crypto.randomUUID();
 }
 
-export function hashPassword(password) {
+export async function hashPassword(password) {
+  if (typeof password !== 'string' || !password) {
+    throw new Error('Password must be a non-empty string');
+  }
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `scrypt:${salt}:${hash}`;
+  const derived = await scryptAsync(password, salt, 64);
+  return `scrypt:${salt}:${derived.toString('hex')}`;
 }
 
-export function verifyPassword(password, stored) {
-  if (!stored || !stored.startsWith('scrypt:')) return false;
-  const [, salt, originalHash] = stored.split(':');
-  if (!salt || !originalHash) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
+export async function verifyPassword(password, stored) {
+  if (typeof password !== 'string' || !password) return false;
+  if (typeof stored !== 'string' || !stored.startsWith('scrypt:')) return false;
+  const parts = stored.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, originalHash] = parts;
+  if (!salt || !originalHash || !/^[0-9a-f]+$/i.test(originalHash)) return false;
+  const derived = await scryptAsync(password, salt, 64);
   const original = Buffer.from(originalHash, 'hex');
   if (derived.length !== original.length) return false;
   return crypto.timingSafeEqual(derived, original);

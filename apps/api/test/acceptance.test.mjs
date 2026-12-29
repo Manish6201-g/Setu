@@ -31,8 +31,8 @@ const { seedDatabase } = await import('../src/seed.mjs');
 let server;
 let baseUrl;
 
-async function req(p, { method = 'GET', body, token } = {}) {
-  const headers = {};
+async function req(p, { method = 'GET', body, token, headers: extraHeaders } = {}) {
+  const headers = { ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`${baseUrl}${p}`, {
@@ -492,4 +492,25 @@ test('RBAC Matrix: Super Admin controls role permissions and per-user overrides'
   assert.equal(reset.status, 200);
   const afterReset = await req('/api/v1/audit-logs', { token: presToken });
   assert.equal(afterReset.status, 200);
+});
+
+test('Async scrypt password hashing rejects wrong/tampered inputs and keeps exact format', async () => {
+  const { hashPassword, verifyPassword } = await import('../src/security.mjs');
+  const pw = randPw();
+  const stored = await hashPassword(pw);
+  assert.match(stored, /^scrypt:[0-9a-f]{32}:[0-9a-f]{128}$/);
+  assert.equal(await verifyPassword(pw, stored), true);
+  assert.equal(await verifyPassword(`${pw}x`, stored), false);
+  assert.equal(await verifyPassword('', stored), false);
+  assert.equal(await verifyPassword(pw, `${stored}:extra`), false);
+  assert.equal(await verifyPassword(pw, 'scrypt:abc:not-hex'), false);
+  assert.equal(await verifyPassword(pw, null), false);
+
+  // HTTP login with wrong password MUST return 401 (guards against accidental un-awaited Promise)
+  const badLogin = await req('/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'x-forwarded-for': '198.51.100.25' },
+    body: { email: 'judge.meera@shasthra.in', password: `${TEST_PW.judge2}-wrong` },
+  });
+  assert.equal(badLogin.status, 401);
 });

@@ -109,7 +109,7 @@ export async function seedDatabase({ force = false, passwords = {} } = {}) {
       const id = newId();
       const { value: pw, generated } = resolveSeedPassword(key, passwords);
       users[key] = { id, email, name, phone, role };
-      await insertUser.run(id, email, hashPassword(pw), name, phone, role, 0, ts, ts);
+      await insertUser.run(id, email, await hashPassword(pw), name, phone, role, 0, ts, ts);
       if (generated) generatedCredentials.push({ role, email, password: pw });
     }
 

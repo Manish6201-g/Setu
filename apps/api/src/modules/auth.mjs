@@ -56,7 +56,7 @@ export function registerAuthRoutes(router) {
     const row = await db
       .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
       .get(email);
-    if (!row || !row.is_active || !verifyPassword(password, row.password_hash)) {
+    if (!row || !row.is_active || !(await verifyPassword(password, row.password_hash))) {
       throw new HttpError(401, 'Invalid email or password');
     }
 
@@ -135,11 +135,12 @@ export function registerAuthRoutes(router) {
 
     const userId = newId();
     const ts = nowIsoUtc();
+    const passwordHash = await hashPassword(password);
     await runTx(async () => {
       await db.prepare(
         `INSERT INTO users (id, email, password_hash, full_name, phone, role_code, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(userId, email, hashPassword(password), fullName, phone, roleCode, ts, ts);
+      ).run(userId, email, passwordHash, fullName, phone, roleCode, ts, ts);
 
       if (roleCode === 'judge' && eventId) {
         const jCount = (await db.prepare('SELECT COUNT(*) AS c FROM judges WHERE event_id = ?').get(eventId)).c;
