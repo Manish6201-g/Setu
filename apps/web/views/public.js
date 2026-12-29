@@ -566,15 +566,14 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       heroBioHl.classList.add('is-on');
     }
 
-    // A2. Subtle Scroll-Linked Differential Parallax on Tracks Grid & Podium Bar
+    // A2. Clean Row-Aligned Scroll Lift on Tracks Grid & Podium Bar (zero crooked card offset!)
     if (!reduced && tracksSection) {
       const tr = tracksSection.getBoundingClientRect();
       if (tr.top < vh * 1.2 && tr.bottom > -vh * 0.3) {
         const tp = (vh * 0.5 - (tr.top + tr.height * 0.5)) / Math.max(1, vh);
         trackCards.forEach((card, i) => {
-          const col = i % 3;
-          const mult = col === 1 ? -18 : 14;
-          card.style.setProperty('--scy', `${(tp * mult).toFixed(1)}px`);
+          const row = Math.floor(i / 2);
+          card.style.setProperty('--scy', `${(tp * (row * -5)).toFixed(1)}px`);
         });
         if (podiumBar) {
           const pr = podiumBar.getBoundingClientRect();
@@ -830,9 +829,11 @@ function writePublicCache(data) {
   }
 }
 
-function renderScheduleHtml(schedule) {
+function renderScheduleHtml(schedule, settled = false) {
   const list = Array.isArray(schedule) ? schedule : [];
-  if (!list.length) return '<p class="fd-sub">Syncing live schedule…</p>';
+  if (!list.length) {
+    return `<p class="fd-sub">${settled ? 'Official 24-hour schedule will be published here shortly.' : 'Syncing live schedule…'}</p>`;
+  }
   return list
     .map(
       (s, i) => `
@@ -1076,8 +1077,8 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                 <div class="fd-tilt-stats">
                   <div><strong>1,000+</strong><span>Target</span></div>
                   <div><strong>24h</strong><span>Build</span></div>
-                  <div><strong data-stat-teams>${esc(teamsCount)}</strong><span>Teams</span></div>
-                  <div><strong data-stat-labs>${esc(labsCount)}</strong><span>Labs</span></div>
+                  <div><strong data-stat-teams>${esc(teamsCount)}</strong><span data-lbl-teams>${teamsCount === 1 ? 'Team' : 'Teams'}</span></div>
+                  <div><strong data-stat-labs>${esc(labsCount)}</strong><span data-lbl-labs>${labsCount === 1 ? 'Lab' : 'Labs'}</span></div>
                 </div>
                 <div class="fd-tilt-foot">
                   <span class="fd-mono-muted">Event Overview</span>
@@ -1167,7 +1168,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                 <p class="fd-eyebrow-mono">Platform Architecture</p>
                 <h2 class="fd-h2 fd-reveal-blur">Operations, in practice.</h2>
               </div>
-              <p class="fd-sub">Four role-scoped portals with zero clutter and strict backend isolation.</p>
+              <p class="fd-sub">Five operational views with zero clutter and strict access boundaries.</p>
             </div>
 
             <div class="fd-exp-list">
@@ -1321,16 +1322,25 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       writePublicCache(fresh);
       if (fresh.appearance) applyAppearance(fresh.appearance);
       const tEl = container.querySelector('[data-stat-teams]');
+      const tLbl = container.querySelector('[data-lbl-teams]');
       const lEl = container.querySelector('[data-stat-labs]');
+      const lLbl = container.querySelector('[data-lbl-labs]');
       const sEl = container.querySelector('[data-schedule-list]');
       const aEl = container.querySelector('[data-announcements-list]');
-      if (tEl && fresh.stats?.teamsCount !== undefined) tEl.textContent = String(fresh.stats.teamsCount);
-      if (lEl && fresh.stats?.labsCount !== undefined) lEl.textContent = String(fresh.stats.labsCount);
-      if (sEl && Array.isArray(fresh.schedule)) sEl.innerHTML = renderScheduleHtml(fresh.schedule);
+      if (tEl && fresh.stats?.teamsCount !== undefined) {
+        tEl.textContent = String(fresh.stats.teamsCount);
+        if (tLbl) tLbl.textContent = fresh.stats.teamsCount === 1 ? 'Team' : 'Teams';
+      }
+      if (lEl && fresh.stats?.labsCount !== undefined) {
+        lEl.textContent = String(fresh.stats.labsCount);
+        if (lLbl) lLbl.textContent = fresh.stats.labsCount === 1 ? 'Lab' : 'Labs';
+      }
+      if (sEl && Array.isArray(fresh.schedule)) sEl.innerHTML = renderScheduleHtml(fresh.schedule, true);
       if (aEl && Array.isArray(fresh.announcements)) aEl.innerHTML = renderAnnouncementsHtml(fresh.announcements);
     })
     .catch(() => {
-      // Keep cached/default view calmly if API is waking up or offline
+      const sEl = container.querySelector('[data-schedule-list]');
+      if (sEl) sEl.innerHTML = renderScheduleHtml([], true);
     });
 }
 
