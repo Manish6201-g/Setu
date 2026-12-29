@@ -19,6 +19,7 @@ import { registerCoordinatorRoutes } from './modules/coordinators.mjs';
 import { registerJudgeRoutes } from './modules/judges.mjs';
 import { registerOperationsRoutes } from './modules/operations.mjs';
 import { registerReportRoutes } from './modules/reports.mjs';
+import { registerRbacRoutes, requirePermission } from './rbac.mjs';
 
 await initSchema();
 await cleanupExpiredSessions();
@@ -91,7 +92,7 @@ router.get('/api/v1/health', async () => ({
 
 // Admin-only latency & reliability metrics (Item 32: P95 latency monitoring)
 router.get('/api/v1/metrics', async (req) => {
-  requireRoles(req, ADMIN_ROLES);
+  await requirePermission(req, 'metrics.view');
   const mem = process.memoryUsage();
   return {
     uptimeSec: Math.round(process.uptime()),
@@ -125,6 +126,7 @@ registerCoordinatorRoutes(router);
 registerJudgeRoutes(router);
 registerOperationsRoutes(router);
 registerReportRoutes(router);
+registerRbacRoutes(router);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

@@ -5,6 +5,7 @@ import { ADMIN_ROLES, OFFICIAL_TRACKS, WINNER_STRUCTURE, nowIsoUtc } from '../co
 import { logAudit } from '../audit.mjs';
 import { getConnectedCount } from '../realtime.mjs';
 import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
+import { requirePermission } from '../rbac.mjs';
 
 export function registerOverviewRoutes(router) {
   // Public event info for landing page (non-sensitive, 30s in-memory cached for spike protection!)
@@ -40,7 +41,7 @@ export function registerOverviewRoutes(router) {
 
   // Update global public + portal theme/palette (Admin only, stored in event_settings)
   router.put('/api/v1/event/appearance', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'settings.appearance');
     const eventId = await getEventIdFromReq(req);
     if (!eventId) throw new HttpError(404, 'No active event');
     const theme = req.body?.theme === 'dark' ? 'dark' : 'light';

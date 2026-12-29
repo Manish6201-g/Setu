@@ -2,11 +2,12 @@ import { db, getEventIdFromReq } from '../db.mjs';
 import { requireRoles, csvCell, HttpError } from '../security.mjs';
 import { ADMIN_ROLES, OFFICIAL_TRACKS, formatIst } from '../config.mjs';
 import { sendCsv } from '../router.mjs';
+import { requirePermission } from '../rbac.mjs';
 
 export function registerReportRoutes(router) {
   // Audit logs (Admin only)
   router.get('/api/v1/audit-logs', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'audit.view');
     const eventId = await getEventIdFromReq(req);
     const action = (req.query?.action || '').trim();
     let sql = 'SELECT * FROM audit_logs WHERE event_id = ?';
@@ -25,7 +26,7 @@ export function registerReportRoutes(router) {
 
   // CSV Exports (formula-injection safe!)
   router.get('/api/v1/reports/export/:type', async (req, res) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'reports.export');
     const eventId = await getEventIdFromReq(req);
     const type = req.params.type;
     let headers = [];

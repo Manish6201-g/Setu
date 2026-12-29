@@ -3,7 +3,7 @@ import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './s
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
 import { renderPublicLanding, renderLoginPage } from './views/public.js?v=22';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=12';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=13';
 import { renderCoordinatorPortal } from './views/coordinator.js?v=4';
 import { renderJudgePortal } from './views/judge.js?v=2';
 import { renderParticipantPortal } from './views/participant.js?v=3';

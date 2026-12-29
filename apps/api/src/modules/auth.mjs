@@ -18,6 +18,7 @@ import {
 import { asEmail, asString } from '../validation.mjs';
 import { ADMIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
+import { requirePermission, resolveUserPermissions } from '../rbac.mjs';
 
 async function buildUserProfile(user, eventId) {
   const base = {
@@ -27,6 +28,7 @@ async function buildUserProfile(user, eventId) {
     phone: user.phone,
     role: user.role,
     mfaEnabled: user.mfaEnabled,
+    permissions: await resolveUserPermissions(user, eventId),
   };
   if (user.role === 'lab_coordinator' && eventId) {
     base.coordinatorAssignments = await getCoordinatorAssignments(user.id, eventId);
@@ -104,7 +106,7 @@ export function registerAuthRoutes(router) {
 
   // Admin: list users
   router.get('/api/v1/users', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'users.view');
     const users = await db
       .prepare(
         `SELECT id, email, full_name, phone, role_code, is_active, mfa_enabled, last_login_at, created_at
@@ -116,7 +118,7 @@ export function registerAuthRoutes(router) {
 
   // Admin: create staff / coordinator / judge user account
   router.post('/api/v1/users', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'users.manage');
     const eventId = await getEventIdFromReq(req);
     const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
     const email = asEmail(req.body?.email);
@@ -170,7 +172,7 @@ export function registerAuthRoutes(router) {
 
   // Admin: toggle active status or change role
   router.patch('/api/v1/users/:id', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'users.manage');
     const eventId = await getEventIdFromReq(req);
     const target = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!target) throw new HttpError(404, 'User not found');

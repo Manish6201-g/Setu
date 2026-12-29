@@ -22,7 +22,8 @@ import {
   corbelDonut,
   debounce,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=5';
+import { renderAdminOpsSection } from './admin-ops.js?v=6';
+import { renderRbacMatrix } from './admin-rbac.js?v=1';
 
 export const ADMIN_NAV = [
   {
@@ -58,6 +59,7 @@ export const ADMIN_NAV = [
     items: [
       { id: 'reports', label: 'Reports & Exports', icon: 'chart' },
       { id: 'users', label: 'Users & Roles', icon: 'shield' },
+      { id: 'rbac', label: 'Roles & Permissions', icon: 'lock' },
       { id: 'audit', label: 'Audit Logs', icon: 'lock' },
       { id: 'settings', label: 'Event Editions', icon: 'settings' },
     ],
@@ -66,6 +68,7 @@ export const ADMIN_NAV = [
 
 export async function renderAdminSection(container, section, user, ctx) {
   const isAdmin = ADMIN_ROLES.has(user?.role);
+  if (section === 'rbac') return renderRbacMatrix(container, user, ctx);
   if (section === 'overview') return renderOverview(container, ctx);
   if (section === 'checkin') return renderCheckin(container, ctx);
   if (section === 'participants') return renderParticipants(container, ctx, isAdmin);

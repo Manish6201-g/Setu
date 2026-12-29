@@ -2,6 +2,7 @@ import { api, exportUrl } from '../api.js';
 import { esc, fmtIst, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, statusBadge, openModal, closeModal, toast } from '../components.js';
+import { setRbacFocusUser } from './admin-rbac.js?v=1';
 
 export async function renderAdminOpsSection(el, section, user, ctx) {
   if (section === 'volunteers') return renderVolunteers(el, ctx);
@@ -9,7 +10,7 @@ export async function renderAdminOpsSection(el, section, user, ctx) {
   if (section === 'incidents') return renderIncidents(el, ctx);
   if (section === 'announcements') return renderAnnouncements(el, ctx);
   if (section === 'reports') return renderReports(el);
-  if (section === 'users') return renderUsers(el, ctx);
+  if (section === 'users') return renderUsers(el, user, ctx);
   if (section === 'audit') return renderAudit(el);
   if (section === 'settings') return renderSettings(el, ctx);
   el.innerHTML = `<div class="card"><div class="card-body">Unknown section: ${esc(section)}</div></div>`;
@@ -288,25 +289,46 @@ async function renderReports(el) {
   `;
 }
 
-async function renderUsers(el, ctx) {
+async function renderUsers(el, currentUser, ctx) {
   const { users } = await api('/api/v1/users');
+  const isSuper = currentUser?.role === 'super_admin';
+  const roleOptions = (selected) => [
+    ...(isSuper ? [['super_admin', 'Super Admin']] : []),
+    ['event_admin', 'Event Admin'],
+    ['president', 'President'],
+    ['checkin_coordinator', 'Check-in Coordinator'],
+    ['lab_coordinator', 'Lab Coordinator'],
+    ['judge', 'Judge'],
+    ['volunteer', 'Volunteer'],
+    ['security_staff', 'Security Staff'],
+  ].map(([v, l]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${l}</option>`).join('');
+
   el.innerHTML = `
     <div class="card">
       <div class="card-header">
-        <div><h2 class="card-title">Users & Role-Based Access (${users.length})</h2><p class="card-subtitle">Individual accounts • Backend-enforced RBAC + resource scopes</p></div>
-        <button type="button" class="btn btn-primary btn-sm" id="add-user-btn">${icon('plus', 14)} Create Account</button>
+        <div><h2 class="card-title">Users & Role-Based Access (${users.length})</h2><p class="card-subtitle">Individual accounts • Backend-enforced RBAC + per-user overrides</p></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          ${isSuper ? `<button type="button" class="btn btn-secondary btn-sm" id="open-rbac-btn">${icon('shield', 14)} Permissions Matrix</button>` : ''}
+          <button type="button" class="btn btn-primary btn-sm" id="add-user-btn">${icon('plus', 14)} Create Account</button>
+        </div>
       </div>
       <div tabindex="0" role="region" aria-label="Users" class="table-wrapper">
         <table class="data-table stack-mobile">
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login (IST)</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login (IST)</th><th>Actions</th></tr></thead>
           <tbody>
             ${users.map((u) => `
               <tr>
                 <th scope="row">${esc(u.full_name)}</th>
                 <td data-label="Email">${esc(u.email)}</td>
-                <td data-label="Role">${badge(roleLabel(u.role_code), 'blue')}</td>
+                <td data-label="Role">${badge(roleLabel(u.role_code), u.role_code === 'super_admin' ? 'amber' : 'blue')}</td>
                 <td data-label="Status">${u.is_active ? badge('Active', 'green') : badge('Disabled', 'red')}</td>
                 <td data-label="Last Login">${esc(fmtIst(u.last_login_at))}</td>
+                <td data-label="Actions">
+                  <div class="row" style="gap:6px">
+                    ${isSuper || u.role_code !== 'super_admin' ? `<button type="button" class="btn btn-ghost btn-sm" data-manage-user="${esc(u.id)}">Manage</button>` : ''}
+                    ${isSuper && u.role_code !== 'super_admin' ? `<button type="button" class="btn btn-secondary btn-sm" data-user-perms="${esc(u.id)}">Permissions</button>` : ''}
+                  </div>
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -314,6 +336,58 @@ async function renderUsers(el, ctx) {
       </div>
     </div>
   `;
+
+  el.querySelector('#open-rbac-btn')?.addEventListener('click', () => ctx.navigate?.('rbac'));
+  el.querySelectorAll('[data-user-perms]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      setRbacFocusUser(btn.dataset.userPerms);
+      ctx.navigate?.('rbac');
+    })
+  );
+
+  el.querySelectorAll('[data-manage-user]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const target = users.find((x) => x.id === btn.dataset.manageUser);
+      if (!target) return;
+      openModal({
+        title: `Manage ${target.full_name}`,
+        bodyHtml: `
+          <form id="mu-form" class="form-grid">
+            <div class="field"><label for="mu-role">Role</label>
+              <select id="mu-role" class="select">${roleOptions(target.role_code)}</select>
+            </div>
+            <div class="field"><label for="mu-active">Account Status</label>
+              <select id="mu-active" class="select">
+                <option value="1" ${target.is_active ? 'selected' : ''}>Active</option>
+                <option value="0" ${!target.is_active ? 'selected' : ''}>Disabled</option>
+              </select>
+            </div>
+          </form>
+        `,
+        footerHtml: `<button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" form="mu-form" class="btn btn-primary">Save Changes</button>`,
+        onMount(d) {
+          d.querySelector('#mu-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+              await api(`/api/v1/users/${encodeURIComponent(target.id)}`, {
+                method: 'PATCH',
+                body: {
+                  roleCode: d.querySelector('#mu-role').value,
+                  isActive: d.querySelector('#mu-active').value === '1',
+                },
+              });
+              closeModal();
+              toast(`Updated ${target.full_name}`, 'success');
+              ctx.refresh();
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        },
+      });
+    })
+  );
+
   el.querySelector('#add-user-btn').addEventListener('click', () => {
     openModal({
       title: 'Create Operator / Judge Account',
@@ -323,14 +397,7 @@ async function renderUsers(el, ctx) {
           <div class="field"><label for="uf-e">Email *</label><input id="uf-e" type="email" class="input" required /></div>
           <div class="field"><label for="uf-p">Password (min 8) *</label><input id="uf-p" type="password" minlength="8" class="input" required /></div>
           <div class="field"><label for="uf-r">Role *</label>
-            <select id="uf-r" class="select">
-              <option value="lab_coordinator">Lab Coordinator</option>
-              <option value="checkin_coordinator">Check-in Coordinator</option>
-              <option value="judge">Judge</option>
-              <option value="volunteer">Volunteer</option>
-              <option value="event_admin">Event Admin</option>
-              <option value="security_staff">Security Staff</option>
-            </select>
+            <select id="uf-r" class="select">${roleOptions('lab_coordinator')}</select>
           </div>
         </form>
       `,

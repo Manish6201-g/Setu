@@ -427,3 +427,54 @@ test('Plan hardening: X-Request-Id, RBAC super_admin lock, pagination cap, metri
   assert.equal(pubAfter.status, 200);
   assert.deepEqual(pubAfter.json.appearance, { theme: 'dark', palette: 'gold' });
 });
+
+test('RBAC Matrix: Super Admin controls role permissions and per-user overrides', async () => {
+  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const presToken = await login('president@codezen.in', 'Admin@2027');
+
+  // Non-super_admin cannot open RBAC matrix
+  const denied = await req('/api/v1/rbac', { token: presToken });
+  assert.equal(denied.status, 403);
+
+  // Super Admin fetches matrix
+  const matrix = await req('/api/v1/rbac', { token: adminToken });
+  assert.equal(matrix.status, 200);
+  assert.ok(matrix.json.modules.length >= 8);
+  assert.ok(matrix.json.allPermissionKeys.length >= 30);
+
+  // Super Admin role is locked
+  const lockTry = await req('/api/v1/rbac/roles/super_admin', {
+    method: 'PUT',
+    token: adminToken,
+    body: { permissions: [] },
+  });
+  assert.equal(lockTry.status, 400);
+
+  // Revoke 'audit.view' from president -> president immediately gets 403 on /api/v1/audit-logs
+  const presPerms = matrix.json.rolePermissions.president.filter((k) => k !== 'audit.view');
+  const updRole = await req('/api/v1/rbac/roles/president', {
+    method: 'PUT',
+    token: adminToken,
+    body: { permissions: presPerms },
+  });
+  assert.equal(updRole.status, 200);
+  const blockedAudit = await req('/api/v1/audit-logs', { token: presToken });
+  assert.equal(blockedAudit.status, 403);
+
+  // Per-user override: grant 'audit.view' back ONLY to this president user -> succeeds (200)
+  const presUser = matrix.json.users.find((u) => u.email === 'president@codezen.in');
+  const ovRes = await req(`/api/v1/rbac/users/${presUser.id}`, {
+    method: 'PUT',
+    token: adminToken,
+    body: { grant: ['audit.view'], deny: [] },
+  });
+  assert.equal(ovRes.status, 200);
+  const allowedAudit = await req('/api/v1/audit-logs', { token: presToken });
+  assert.equal(allowedAudit.status, 200);
+
+  // Reset RBAC back to clean defaults -> president keeps 'audit.view'
+  const reset = await req('/api/v1/rbac/reset', { method: 'POST', token: adminToken, body: {} });
+  assert.equal(reset.status, 200);
+  const afterReset = await req('/api/v1/audit-logs', { token: presToken });
+  assert.equal(afterReset.status, 200);
+});
