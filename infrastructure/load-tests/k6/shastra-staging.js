@@ -21,10 +21,10 @@ import { Rate, Trend } from 'k6/metrics';
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:8080';
 const STAGE = (__ENV.STAGE || 'smoke').toLowerCase();
 
-const PART_EMAIL = __ENV.PART_EMAIL || 'aarav@team.shasthra.in';
-const PART_PASS = __ENV.PART_PASS || 'Part@2027';
-const COORD_EMAIL = __ENV.COORD_EMAIL || 'coord.lab04@shasthra.in';
-const COORD_PASS = __ENV.COORD_PASS || 'Coord@2027';
+const PART_EMAIL = __ENV.PART_EMAIL || '';
+const PART_PASS = __ENV.PART_PASS || '';
+const COORD_EMAIL = __ENV.COORD_EMAIL || '';
+const COORD_PASS = __ENV.COORD_PASS || '';
 
 const readLatency = new Trend('read_api_duration', true);
 const writeLatency = new Trend('write_api_duration', true);
@@ -87,6 +87,9 @@ function login(email, password) {
 }
 
 export function setup() {
+  if (!PART_EMAIL || !PART_PASS || !COORD_EMAIL || !COORD_PASS) {
+    throw new Error('Set PART_EMAIL, PART_PASS, COORD_EMAIL, and COORD_PASS via k6 -e env vars.');
+  }
   const partToken = login(PART_EMAIL, PART_PASS);
   const coordToken = login(COORD_EMAIL, COORD_PASS);
   return { partToken, coordToken };

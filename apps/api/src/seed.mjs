@@ -1,9 +1,21 @@
+import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { db, dbDriver, initSchema, runTx, closeDb } from './db.mjs';
 import { hashPassword, newId } from './security.mjs';
 import { nowIsoUtc } from './config.mjs';
 
-export async function seedDatabase({ force = false } = {}) {
+function resolveSeedPassword(key, overrides = {}) {
+  if (overrides[key]) return { value: overrides[key], generated: false };
+  if (key === 'admin' && process.env.SEED_ADMIN_PASSWORD) {
+    return { value: process.env.SEED_ADMIN_PASSWORD, generated: false };
+  }
+  if (process.env.SEED_DEFAULT_PASSWORD) {
+    return { value: process.env.SEED_DEFAULT_PASSWORD, generated: false };
+  }
+  return { value: crypto.randomBytes(18).toString('base64url'), generated: true };
+}
+
+export async function seedDatabase({ force = false, passwords = {} } = {}) {
   await initSchema();
 
   const existing = (await db.prepare('SELECT COUNT(*) AS c FROM events').get()).c;
@@ -53,6 +65,8 @@ export async function seedDatabase({ force = false } = {}) {
     }
   }
 
+  const generatedCredentials = [];
+
   await runTx(async () => {
     const ts = nowIsoUtc();
     const eventId = newId();
@@ -73,25 +87,30 @@ export async function seedDatabase({ force = false } = {}) {
       ts
     );
 
-    // 2. Users (individual accounts with strong scrypt salted hashes)
-    const users = {
-      admin: { id: newId(), email: 'admin@shasthra.in', pw: 'Admin@2027', name: 'Manish Sharma', phone: '+91 98765 00001', role: 'super_admin' },
-      president: { id: newId(), email: 'president@codezen.in', pw: 'Admin@2027', name: 'Riya Kapoor', phone: '+91 98765 00002', role: 'president' },
-      checkin: { id: newId(), email: 'checkin@shasthra.in', pw: 'Checkin@2027', name: 'Ananya Verma', phone: '+91 98765 00003', role: 'checkin_coordinator' },
-      coord1: { id: newId(), email: 'coord.lab04@shasthra.in', pw: 'Coord@2027', name: 'Kabir Mehta', phone: '+91 98765 00011', role: 'lab_coordinator' },
-      coord2: { id: newId(), email: 'coord.lab01@shasthra.in', pw: 'Coord@2027', name: 'Sneha Gill', phone: '+91 98765 00012', role: 'lab_coordinator' },
-      coord3: { id: newId(), email: 'coord.lab07@shasthra.in', pw: 'Coord@2027', name: 'Rohan Arora', phone: '+91 98765 00013', role: 'lab_coordinator' },
-      judge1: { id: newId(), email: 'judge.arjun@shasthra.in', pw: 'Judge@2027', name: 'Dr. Arjun Malhotra', phone: '+91 98765 00021', role: 'judge' },
-      judge2: { id: newId(), email: 'judge.meera@shasthra.in', pw: 'Judge@2027', name: 'Meera Nair', phone: '+91 98765 00022', role: 'judge' },
-      partLeader: { id: newId(), email: 'aarav@team.shasthra.in', pw: 'Part@2027', name: 'Aarav Sharma', phone: '+91 98765 11001', role: 'team_leader' },
-    };
+    // 2. Users (passwords come from args, env vars, or random generation — no hardcoded passwords)
+    const userDefs = [
+      ['admin', 'admin@shasthra.in', 'Manish Sharma', '+91 98765 00001', 'super_admin'],
+      ['president', 'president@codezen.in', 'Riya Kapoor', '+91 98765 00002', 'president'],
+      ['checkin', 'checkin@shasthra.in', 'Ananya Verma', '+91 98765 00003', 'checkin_coordinator'],
+      ['coord1', 'coord.lab04@shasthra.in', 'Kabir Mehta', '+91 98765 00011', 'lab_coordinator'],
+      ['coord2', 'coord.lab01@shasthra.in', 'Sneha Gill', '+91 98765 00012', 'lab_coordinator'],
+      ['coord3', 'coord.lab07@shasthra.in', 'Rohan Arora', '+91 98765 00013', 'lab_coordinator'],
+      ['judge1', 'judge.arjun@shasthra.in', 'Dr. Arjun Malhotra', '+91 98765 00021', 'judge'],
+      ['judge2', 'judge.meera@shasthra.in', 'Meera Nair', '+91 98765 00022', 'judge'],
+      ['partLeader', 'aarav@team.shasthra.in', 'Aarav Sharma', '+91 98765 11001', 'team_leader'],
+    ];
+    const users = {};
 
     const insertUser = db.prepare(
       `INSERT INTO users (id, email, password_hash, full_name, phone, role_code, is_active, mfa_enabled, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
     );
-    for (const u of Object.values(users)) {
-      await insertUser.run(u.id, u.email, hashPassword(u.pw), u.name, u.phone, u.role, 0, ts, ts);
+    for (const [key, email, name, phone, role] of userDefs) {
+      const id = newId();
+      const { value: pw, generated } = resolveSeedPassword(key, passwords);
+      users[key] = { id, email, name, phone, role };
+      await insertUser.run(id, email, hashPassword(pw), name, phone, role, 0, ts, ts);
+      if (generated) generatedCredentials.push({ role, email, password: pw });
     }
 
     // 3. Labs (sample university labs — flagged as pending university confirmation)
@@ -405,13 +424,19 @@ export async function seedDatabase({ force = false } = {}) {
     await db.prepare(`INSERT INTO audit_logs (id, event_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, reason, recorded_at) VALUES (?, ?, ?, 'System', 'system', 'system.seeded', 'event', ?, 'Sample SHASTRA 2027 operational dataset loaded for preview (replace before production).', ?)`).run(newId(), eventId, users.admin.id, eventId, ts);
   });
 
-  return { seeded: true };
+  return { seeded: true, generatedCredentials };
 }
 
 // Allow CLI execution: node apps/api/src/seed.mjs --force
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const force = process.argv.includes('--force');
   const res = await seedDatabase({ force });
-  console.log('Seed result:', res);
+  console.log('Seed result:', { seeded: res.seeded, reason: res.reason });
+  if (res.generatedCredentials?.length) {
+    console.log('Generated one-time local seed passwords (not stored in code):');
+    for (const c of res.generatedCredentials) {
+      console.log(`  [${c.role}] ${c.email} -> ${c.password}`);
+    }
+  }
   await closeDb();
 }

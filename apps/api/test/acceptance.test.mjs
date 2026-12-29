@@ -1,14 +1,29 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Use an isolated temporary SQLite DB for tests
+// Use an isolated temporary SQLite DB and ephemeral runtime credentials for tests
 const tmpDb = path.join(os.tmpdir(), `shasthra-test-${Date.now()}.sqlite`);
 process.env.DB_PATH = tmpDb;
 process.env.SEED_ON_EMPTY = 'true';
-process.env.SESSION_SECRET = 'test-secret-key-for-acceptance-suite';
+process.env.SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+const randPw = () => crypto.randomBytes(16).toString('base64url');
+const TEST_PW = {
+  admin: randPw(),
+  president: randPw(),
+  checkin: randPw(),
+  coord1: randPw(),
+  coord2: randPw(),
+  coord3: randPw(),
+  judge1: randPw(),
+  judge2: randPw(),
+  partLeader: randPw(),
+  temp: randPw(),
+};
 
 const { createServer } = await import('../src/server.mjs');
 const { seedDatabase } = await import('../src/seed.mjs');
@@ -38,7 +53,7 @@ async function login(email, password) {
 }
 
 before(async () => {
-  await seedDatabase({ force: true });
+  await seedDatabase({ force: true, passwords: TEST_PW });
   server = createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -70,7 +85,7 @@ test('Unauthorised API requests are rejected with 401', async () => {
 });
 
 test('Critical Rule: 5-member team shows 3 IN and 2 OUT', async () => {
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const { json } = await req('/api/v1/teams', { token: adminToken });
   const neural = json.teams.find((t) => t.name === 'Neural Knights');
   assert.ok(neural, 'Neural Knights seeded');
@@ -80,7 +95,7 @@ test('Critical Rule: 5-member team shows 3 IN and 2 OUT', async () => {
 });
 
 test('Coordinator access boundary: cannot access admin or other labs movement', async () => {
-  const coordToken = await login('coord.lab04@shasthra.in', 'Coord@2027');
+  const coordToken = await login('coord.lab04@shasthra.in', TEST_PW.coord1);
 
   // Cannot access admin overview
   const ov = await req('/api/v1/overview', { token: coordToken });
@@ -92,7 +107,7 @@ test('Coordinator access boundary: cannot access admin or other labs movement', 
   assert.equal(dash.json.activeAssignment.lab_code, 'LAB-04');
 
   // Get a participant from LAB-01 via admin
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const parts = await req('/api/v1/participants', { token: adminToken });
   const lab1P = parts.json.participants.find((p) => p.lab_code === 'LAB-01' && p.movement_state === 'IN');
   assert.ok(lab1P, 'Found LAB-01 IN participant');
@@ -131,7 +146,7 @@ test('Coordinator access boundary: cannot access admin or other labs movement', 
 });
 
 test('Lab capacity overrun is prevented transactionally', async () => {
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const tinyLab = await req('/api/v1/labs', {
     method: 'POST',
     token: adminToken,
@@ -153,8 +168,8 @@ test('Lab capacity overrun is prevented transactionally', async () => {
 });
 
 test('Judge isolation, criterion max marks, locked submission & approved correction', async () => {
-  const judgeToken = await login('judge.arjun@shasthra.in', 'Judge@2027');
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const judgeToken = await login('judge.arjun@shasthra.in', TEST_PW.judge1);
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
 
   const jDash = await req('/api/v1/my/judge', { token: judgeToken });
   assert.equal(jDash.status, 200);
@@ -212,7 +227,7 @@ test('Judge isolation, criterion max marks, locked submission & approved correct
 });
 
 test('Check-in Coordinator can access Labs & Allocation history without 403', async () => {
-  const checkinToken = await login('checkin@shasthra.in', 'Checkin@2027');
+  const checkinToken = await login('checkin@shasthra.in', TEST_PW.checkin);
   const labsRes = await req('/api/v1/labs', { token: checkinToken });
   assert.equal(labsRes.status, 200);
   const histRes = await req('/api/v1/lab-allocations/history', { token: checkinToken });
@@ -221,7 +236,7 @@ test('Check-in Coordinator can access Labs & Allocation history without 403', as
 });
 
 test('Removed modules & public self-registration return 404', async () => {
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   for (const path of [
     '/api/v1/inventory',
     '/api/v1/finance',
@@ -234,7 +249,7 @@ test('Removed modules & public self-registration return 404', async () => {
     const res = await req(path, { token: adminToken });
     assert.equal(res.status, 404, `Expected 404 for removed route ${path}`);
   }
-  const reg = await req('/api/v1/auth/register', { method: 'POST', body: { fullName: 'Test', email: 'test@x.com', password: 'Password123', college: 'CGC' } });
+  const reg = await req('/api/v1/auth/register', { method: 'POST', body: { fullName: 'Test', email: 'test@x.com', password: TEST_PW.temp, college: 'CGC' } });
   assert.equal(reg.status, 404, 'Public self-registration must be removed');
 
   // Volunteers remains available standalone with team_group
@@ -245,7 +260,7 @@ test('Removed modules & public self-registration return 404', async () => {
 });
 
 test('Admin CSV import validates duplicates, imports, and re-imports idempotently', async () => {
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const csv = [
     'external_registration_id,full_name,email,phone,college,team_name,track,is_leader',
     'EXT-9001,Aanya Sharma,aanya9001@example.edu,+91 98765 00091,CGC University Mohali,Vector Minds,AI & Intelligent Systems,yes',
@@ -282,7 +297,7 @@ test('Official 6 tracks, every-track winner, and overall 1st/2nd/3rd podium', as
   assert.equal(pub.json.tracks[0].name, 'Artificial Intelligence & Emerging Technologies');
   assert.equal(pub.json.tracks[5].name, 'Open Innovation – Beyond Boundaries');
 
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const evals = await req('/api/v1/evaluations', { token: adminToken });
   assert.equal(evals.status, 200);
   assert.equal(evals.json.overallWinners.length, 3);
@@ -301,7 +316,7 @@ test('Official 6 tracks, every-track winner, and overall 1st/2nd/3rd podium', as
 });
 
 test('Participant venue-only access, disabled Realtime, pagination & health metric', async () => {
-  const partToken = await login('aarav@team.shasthra.in', 'Part@2027');
+  const partToken = await login('aarav@team.shasthra.in', TEST_PW.partLeader);
 
   // Participant SSE Realtime MUST be blocked with 403
   const sseRes = await req('/api/v1/events/stream', { token: partToken });
@@ -322,7 +337,7 @@ test('Participant venue-only access, disabled Realtime, pagination & health metr
   assert.equal(typeof h.json.realtimeConnections, 'number');
 
   // Admin participant directory supports pagination
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const page = await req('/api/v1/participants?limit=5&offset=0', { token: adminToken });
   assert.equal(page.status, 200);
   assert.equal(page.json.participants.length, 5);
@@ -335,7 +350,7 @@ test('Participant venue-only access, disabled Realtime, pagination & health metr
   const userRes = await req('/api/v1/users', {
     method: 'POST',
     token: adminToken,
-    body: { fullName: 'Unassigned User', email: tempEmail, password: 'Password123', roleCode: 'participant' },
+    body: { fullName: 'Unassigned User', email: tempEmail, password: TEST_PW.temp, roleCode: 'participant' },
   });
   assert.equal(userRes.status, 201);
   const { db, getActiveEventId } = await import('../src/db.mjs');
@@ -346,7 +361,7 @@ test('Participant venue-only access, disabled Realtime, pagination & health metr
   await db.prepare(`INSERT INTO participants (id, event_id, user_id, registration_code, full_name, email, verified, checked_in, movement_state, qr_token, created_at) VALUES (?, ?, ?, ?, 'Unassigned User', ?, 1, 0, 'NOT_CHECKED_IN', ?, ?)`).run(partId, eventId, userRes.json.id, `SH27-TU${Date.now().toString().slice(-4)}`, tempEmail, `QR-TU-${Date.now()}`, now);
   await db.prepare(`INSERT INTO team_members (id, team_id, participant_id, is_leader, is_active, joined_at) VALUES (?, ?, ?, 1, 1, ?)`).run(`tm-${Date.now()}`, teamRow.id, partId, now);
 
-  const uToken = await login(tempEmail, 'Password123');
+  const uToken = await login(tempEmail, TEST_PW.temp);
   const noVenue = await req('/api/v1/my/venue', { token: uToken });
   assert.equal(noVenue.status, 200);
   assert.equal(noVenue.json.assigned, false);
@@ -382,27 +397,27 @@ test('Plan hardening: X-Request-Id, RBAC super_admin lock, pagination cap, metri
   assert.equal(typeof healthBody.p95Ms, 'number');
 
   // 2. Non-super_admin (president) cannot create or assign super_admin; invalid role returns 400
-  const presidentToken = await login('president@codezen.in', 'Admin@2027');
+  const presidentToken = await login('president@codezen.in', TEST_PW.president);
   const escCreate = await req('/api/v1/users', {
     method: 'POST',
     token: presidentToken,
-    body: { fullName: 'Bad Actor', email: 'bad.actor@test.in', password: 'Password@123', roleCode: 'super_admin' },
+    body: { fullName: 'Bad Actor', email: 'bad.actor@test.in', password: TEST_PW.temp, roleCode: 'super_admin' },
   });
   assert.equal(escCreate.status, 403);
 
   const badRole = await req('/api/v1/users', {
     method: 'POST',
     token: presidentToken,
-    body: { fullName: 'Bad Role', email: 'bad.role@test.in', password: 'Password@123', roleCode: 'root_hacker' },
+    body: { fullName: 'Bad Role', email: 'bad.role@test.in', password: TEST_PW.temp, roleCode: 'root_hacker' },
   });
   assert.equal(badRole.status, 400);
 
   // 3. Metrics endpoint requires admin (403 for participant, 200 for super_admin)
-  const partToken = await login('aarav@team.shasthra.in', 'Part@2027');
+  const partToken = await login('aarav@team.shasthra.in', TEST_PW.partLeader);
   const deniedMetrics = await req('/api/v1/metrics', { token: partToken });
   assert.equal(deniedMetrics.status, 403);
 
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
   const metrics = await req('/api/v1/metrics', { token: adminToken });
   assert.equal(metrics.status, 200);
   assert.equal(typeof metrics.json.latency.p95Ms, 'number');
@@ -429,8 +444,8 @@ test('Plan hardening: X-Request-Id, RBAC super_admin lock, pagination cap, metri
 });
 
 test('RBAC Matrix: Super Admin controls role permissions and per-user overrides', async () => {
-  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
-  const presToken = await login('president@codezen.in', 'Admin@2027');
+  const adminToken = await login('admin@shasthra.in', TEST_PW.admin);
+  const presToken = await login('president@codezen.in', TEST_PW.president);
 
   // Non-super_admin cannot open RBAC matrix
   const denied = await req('/api/v1/rbac', { token: presToken });
