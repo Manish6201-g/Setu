@@ -10,6 +10,10 @@ const JOURNEY_STEPS = [
     title: 'Register externally & get confirmed',
     desc: 'Participants register on the official event website. Once verified, teams are added to SHASTRA COMMAND with individual QR credentials for seamless entry.',
     meta: 'Official registration • Personal QR pass',
+    artKicker: 'STAGE 01',
+    artValue: '1,000+',
+    artSub: 'Verified passes ready',
+    artBars: [35, 55, 78, 92],
   },
   {
     n: 2,
@@ -17,6 +21,10 @@ const JOURNEY_STEPS = [
     title: 'Verify identity in seconds',
     desc: 'At arrival, the Check-in Desk verifies each team and scans QR passes. Attendance updates instantly across the event desk.',
     meta: 'Fast entry check-in • All timings in IST',
+    artKicker: 'STAGE 02',
+    artValue: 'QR Scan',
+    artSub: 'Instant arrival check-in',
+    artBars: [88, 72, 95, 64],
   },
   {
     n: 3,
@@ -24,6 +32,10 @@ const JOURNEY_STEPS = [
     title: 'Team-wise seats with zero overbooking',
     desc: 'Every active team member is assigned together to a single lab so squads build side by side with guaranteed seating.',
     meta: 'Dedicated team seating • Check My Venue anytime',
+    artKicker: 'STAGE 03',
+    artValue: '6 Labs',
+    artSub: 'Guaranteed squad seating',
+    artBars: [60, 84, 70, 96],
   },
   {
     n: 4,
@@ -31,6 +43,10 @@ const JOURNEY_STEPS = [
     title: 'Lab-only movement & live coordination',
     desc: 'Lab coordinators manage IN/OUT check-outs right from their assigned lab with zero campus-gate or GPS tracking. Announcements, schedules, volunteers, and support stay smooth all night.',
     meta: 'Dedicated lab coordinators • 24-hour support',
+    artKicker: 'STAGE 04',
+    artValue: '24 Hrs',
+    artSub: 'Live IN/OUT lab desk',
+    artBars: [94, 80, 68, 90],
   },
   {
     n: 5,
@@ -38,6 +54,10 @@ const JOURNEY_STEPS = [
     title: '6×10 uniform rubric & winners',
     desc: 'Judges evaluate only their assigned teams using 6 criteria × 10 max marks = 60 total across every track. Submissions lock fairly and crown 6 Track Winners plus 1st, 2nd, and 3rd Overall.',
     meta: 'Fair & independent judging • Transparent results',
+    artKicker: 'STAGE 05',
+    artValue: '6 × 10',
+    artSub: '60 total • 9 trophies',
+    artBars: [100, 92, 86, 98],
   },
 ];
 
@@ -240,11 +260,19 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const heroCopy = root.querySelector('[data-fd-hero]');
   const heroBioStage = root.querySelector('[data-fd-bio-stage]');
   const heroBioHl = heroBioStage?.querySelector('[data-hl-draw]');
+  const heroRibbons = Array.from(root.querySelectorAll('[data-hero-rib]'));
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
+  const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
+  const tracksSection = root.querySelector('#tracks');
+  const trackCards = Array.from(root.querySelectorAll('.fd-track-card'));
+  const podiumBar = root.querySelector('.fd-podium-bar');
+  const hlSection = root.querySelector('#highlights');
   const tiltCard = root.querySelector('[data-fd-tilt]');
   const bottomDock = root.querySelector('[data-fd-dock]');
+  const gooBlur = root.querySelector('#fd-goo-blur');
   const revealSpacer = root.querySelector('[data-reveal-spacer]');
   const darkCurtain = root.querySelector('[data-fd-curtain]');
+  const ribLanes = Array.from(root.querySelectorAll('[data-rib-lane]'));
   const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
@@ -259,6 +287,17 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const stepTitle = root.querySelector('[data-step-title]');
   const stepDesc = root.querySelector('[data-step-desc]');
   const stepMeta = root.querySelector('[data-step-meta]');
+  const stepArtSoft = root.querySelector('[data-sl-art-soft]');
+  const stepArtSharp = root.querySelector('[data-sl-art-sharp]');
+
+  const renderStepArtHtml = (step) => `
+    <span class="fd-sl-art-kicker">${esc(step.artKicker)}</span>
+    <strong class="fd-sl-art-val">${esc(step.artValue)}</strong>
+    <span class="fd-sl-art-sub">${esc(step.artSub)}</span>
+    <div class="fd-sl-art-bars" aria-hidden="true">
+      ${step.artBars.map((h) => `<i style="--bh:${h}%"></i>`).join('')}
+    </div>
+  `;
 
   let activeStep = 0;
   let manualLockUntil = 0;
@@ -266,7 +305,13 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const moveGlider = (btn) => {
     if (!rulerGlider || !rulerTrack || !btn) return;
     rulerGlider.style.width = `${btn.offsetWidth}px`;
-    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
+    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0) scaleX(1.06)`;
+    clearTimeout(moveGlider._t);
+    moveGlider._t = setTimeout(() => {
+      if (rulerGlider) {
+        rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0) scaleX(1)`;
+      }
+    }, 180);
   };
 
   const setStep = (idx, animateText = true) => {
@@ -290,18 +335,31 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       }
       if (stepDesc) {
         if (animateText && !reduced) {
-          stepDesc.innerHTML = wrapSlWords(step.desc, 120);
+          stepDesc.innerHTML = wrapSlWords(step.desc, 110);
         } else {
           stepDesc.textContent = step.desc;
         }
       }
       if (stepMeta) stepMeta.textContent = step.meta;
+      if (stepArtSharp) stepArtSharp.innerHTML = renderStepArtHtml(step);
     };
     if (!animateText || reduced || !stepBody) { apply(); return; }
+    if (stepArtSoft && stepArtSharp) {
+      stepArtSoft.innerHTML = stepArtSharp.innerHTML;
+      stepArtSoft.classList.add('is-fading');
+      stepArtSharp.classList.remove('is-in');
+    }
     stepBody.classList.add('is-swapping');
     setTimeout(() => {
       apply();
       stepBody.classList.remove('is-swapping');
+      if (stepArtSharp) {
+        void stepArtSharp.offsetWidth;
+        stepArtSharp.classList.add('is-in');
+      }
+      if (stepArtSoft) {
+        setTimeout(() => stepArtSoft.classList.remove('is-fading'), 340);
+      }
     }, 120);
   };
 
@@ -340,12 +398,29 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
-  // Smooth lerped scroll-driven choreography (Lenis-like lerp: 0.1 feel!)
+  // Exact Lenis-like smooth wheel physics (lerp: 0.1, smoothWheel: true) + synchronized choreography
   const srEaseOutQuart = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 4);
+  const canSmoothWheel = !reduced && window.matchMedia('(pointer: fine)').matches;
+  let wheelTarget = window.scrollY || 0;
+  let wheelCurrent = wheelTarget;
+  let wheelActive = false;
   let targetY = window.scrollY || 0;
   let smoothY = targetY;
+  let prevSmoothY = smoothY;
   let raf = 0;
   let running = true;
+
+  const isInsideScrollable = (el) => {
+    let cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (cur.matches?.('.modal-root, .modal, dialog, textarea, select')) return true;
+      const cs = getComputedStyle(cur);
+      const oy = cs.overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  };
 
   const renderFrame = () => {
     raf = 0;
@@ -353,49 +428,106 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       teardownLanding();
       return;
     }
-    targetY = window.scrollY || 0;
-    smoothY = reduced ? targetY : smoothY + (targetY - smoothY) * 0.12;
-    if (Math.abs(targetY - smoothY) < 0.35) smoothY = targetY;
     const vh = window.innerHeight || 800;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
 
-    // 0. Razor-thin top scroll progress hairline
-    if (scrollProgBar) {
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - vh);
-      scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / maxScroll)).toFixed(4)})`;
+    // Lenis-style wheel smoothing (lerp: 0.1 matches reference marquee.js!)
+    if (wheelActive && canSmoothWheel) {
+      wheelTarget = Math.min(maxScroll, Math.max(0, wheelTarget));
+      wheelCurrent += (wheelTarget - wheelCurrent) * 0.1;
+      if (Math.abs(wheelTarget - wheelCurrent) < 0.4) {
+        wheelCurrent = wheelTarget;
+        wheelActive = false;
+      }
+      window.scrollTo({ top: wheelCurrent, behavior: 'instant' });
+      targetY = wheelCurrent;
+    } else {
+      targetY = window.scrollY || 0;
+      wheelTarget = targetY;
+      wheelCurrent = targetY;
     }
 
-    // A. Two-Stage Pinned Hero Crossfade (exact floo.design .intro.is-pinned!)
+    smoothY = reduced ? targetY : smoothY + (targetY - smoothY) * 0.12;
+    if (Math.abs(targetY - smoothY) < 0.35) smoothY = targetY;
+    const velocity = smoothY - prevSmoothY;
+    prevSmoothY = smoothY;
+
+    // 0. Fallback top scroll progress bar (native CSS animation-timeline: scroll() handles modern browsers)
+    if (scrollProgBar && !supportsNativeScrollProg) {
+      scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / Math.max(1, maxScroll))).toFixed(4)})`;
+    }
+
+    // A. Two-Stage Pinned Hero Crossfade + Drifting Floating Hero Ribbons (exact .intro.is-pinned!)
     if (!reduced && heroPinned && heroCopy && heroBioStage) {
       const hr = heroPinned.getBoundingClientRect();
       const span = Math.max(1, hr.height - vh);
       const hp = Math.min(1, Math.max(0, -hr.top / span));
-      // Stage 1: Hero lifts, scales slightly, softens & fades out (0 -> 0.48)
-      const outP = Math.min(1, Math.max(0, hp / 0.48));
+      // Stage 1: Hero lifts, shrinks gently, blurs & fades out (0 -> 0.45)
+      const outP = Math.min(1, Math.max(0, hp / 0.45));
       const outEase = srEaseOutQuart(outP);
-      heroCopy.style.transform = `translate3d(0, ${(-outEase * 96).toFixed(1)}px, 0) scale(${(1 - outEase * 0.08).toFixed(3)})`;
+      heroCopy.style.transform = `translate3d(0, ${(-outEase * 112).toFixed(1)}px, 0) scale(${(1 - outEase * 0.09).toFixed(3)})`;
       heroCopy.style.opacity = String((1 - outEase).toFixed(3));
-      heroCopy.style.filter = outEase > 0.05 ? `blur(${(outEase * 10).toFixed(1)}px)` : 'none';
-      heroCopy.style.pointerEvents = outEase > 0.7 ? 'none' : 'auto';
-      // Stage 2: Centered bio statement rises & sharpens into the exact same pinned viewport (0.34 -> 0.78)
-      const inP = Math.min(1, Math.max(0, (hp - 0.34) / 0.44));
+      heroCopy.style.filter = outEase > 0.04 ? `blur(${(outEase * 12).toFixed(1)}px)` : 'none';
+      const hideHero = outEase > 0.72;
+      heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
+      heroCopy.toggleAttribute('inert', hideHero);
+
+      // Drifting floating hero track ribbons (spread outward & upward with 3D perspective on scroll!)
+      heroRibbons.forEach((el, idx) => {
+        const side = idx % 2 === 0 ? -1 : 1;
+        const speed = 0.7 + (idx % 3) * 0.38;
+        const tx = side * outEase * (120 + (idx % 3) * 55);
+        const ty = -outEase * (160 * speed) + (Math.sin(hp * Math.PI * 2 + idx) * 8);
+        const rz = side * (4 + (idx % 3) * 3) + side * outEase * 14;
+        const sc = 1 - outEase * 0.14;
+        el.style.transform = `perspective(700px) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotateY(${(side * 16).toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+        el.style.opacity = String(Math.max(0, (1 - outEase * 1.15) * 0.88).toFixed(3));
+      });
+
+      // Stage 2: Centered bio statement rises & sharpens into the exact same pinned viewport (0.30 -> 0.72)
+      const inP = Math.min(1, Math.max(0, (hp - 0.30) / 0.42));
       const inEase = srEaseOutQuart(inP);
-      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 52).toFixed(1)}px, 0) scale(${(0.95 + inEase * 0.05).toFixed(3)})`;
+      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 60).toFixed(1)}px, 0) scale(${(0.94 + inEase * 0.06).toFixed(3)})`;
       heroBioStage.style.opacity = String(inEase.toFixed(3));
-      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 10).toFixed(1)}px)` : 'none';
-      heroBioStage.style.pointerEvents = inEase > 0.4 ? 'auto' : 'none';
-      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.42);
+      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 11).toFixed(1)}px)` : 'none';
+      const showBio = inP > 0.35;
+      heroBioStage.style.pointerEvents = showBio ? 'auto' : 'none';
+      heroBioStage.toggleAttribute('inert', !showBio);
+      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.46);
     } else if (reduced && heroBioHl) {
       heroBioHl.classList.add('is-on');
     }
 
-    // B. 3D Highlight Showcase Card (--rl-tilt scroll rotation)
-    if (!reduced && tiltCard) {
-      const r = tiltCard.getBoundingClientRect();
-      const mid = (vh * 0.5 - (r.top + r.height * 0.5)) / vh;
-      const rx = Math.max(-12, Math.min(12, mid * 10 + hoverRx));
-      const ry = Math.max(-14, Math.min(14, 7 - mid * 7 + hoverRy));
-      const rz = -2.2 + mid * 2.4;
-      tiltCard.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
+    // A2. Subtle Scroll-Linked Differential Parallax on Tracks Grid & Podium Bar
+    if (!reduced && tracksSection) {
+      const tr = tracksSection.getBoundingClientRect();
+      if (tr.top < vh * 1.2 && tr.bottom > -vh * 0.3) {
+        const tp = (vh * 0.5 - (tr.top + tr.height * 0.5)) / Math.max(1, vh);
+        trackCards.forEach((card, i) => {
+          const col = i % 3;
+          const mult = col === 1 ? -18 : 14;
+          card.style.setProperty('--scy', `${(tp * mult).toFixed(1)}px`);
+        });
+        if (podiumBar) {
+          const pr = podiumBar.getBoundingClientRect();
+          const pp = Math.min(1, Math.max(0, (vh - pr.top) / (vh * 0.65)));
+          const pe = srEaseOutQuart(pp);
+          podiumBar.style.transform = `translate3d(0, ${((1 - pe) * 24).toFixed(1)}px, 0) scale(${(0.965 + pe * 0.035).toFixed(3)})`;
+        }
+      }
+    }
+
+    // B. 3D Highlight Showcase Card (scroll parallax + tilt + pointer tilt; CSS rotate handles slide flip!)
+    if (!reduced && tiltCard && hlSection) {
+      const r = hlSection.getBoundingClientRect();
+      if (r.top < vh * 1.2 && r.bottom > -vh * 0.2) {
+        const mid = (vh * 0.5 - (r.top + r.height * 0.5)) / vh;
+        const ty = -mid * 36;
+        const rx = Math.max(-12, Math.min(12, mid * 11 + hoverRx));
+        const ry = Math.max(-14, Math.min(14, 7 - mid * 8 + hoverRy));
+        const sc = 0.96 + (1 - Math.min(1, Math.abs(mid) * 1.2)) * 0.04;
+        tiltCard.style.transform = `perspective(1100px) translate3d(0, ${ty.toFixed(1)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
+      }
     }
 
     // C. Scroll-pinned 5-Step Ruler progression + live progress bar fill
@@ -410,20 +542,32 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       }
     }
 
-    // D. Reveal Curtain entrance (fixed dark 3D mirrored ribbon wall behind .fd-sheet!)
+    // D. Reveal Curtain entrance (fixed dark 3D mirrored 6-lane ribbon wall — exact Bi config!)
     if (revealSpacer && darkCurtain) {
       const sr = revealSpacer.getBoundingClientRect();
       const exposed = Math.min(1, Math.max(0, (vh - sr.top) / Math.max(1, sr.height)));
-      darkCurtain.classList.toggle('is-revealed', exposed > 0.02);
+      darkCurtain.classList.toggle('is-revealed', exposed > 0.015);
       if (!reduced) {
         const eased = srEaseOutQuart(exposed);
-        // Dolly matches floo.design Bi config: 0.4 * perspective * (1 - sr(progress))
+        // Dolly matches floo.design Bi: 0.4 * perspective(350) * (1 - sr(progress)) = 140px -> 0px
         const dolly = (1 - eased) * 140;
         darkCurtain.style.setProperty('--curtain-dolly', `${dolly.toFixed(1)}px`);
-        darkCurtain.style.setProperty('--curtain-op', String(Math.min(1, 0.3 + eased * 0.7).toFixed(3)));
+        darkCurtain.style.setProperty('--curtain-op', String(Math.min(1, 0.28 + eased * 0.72).toFixed(3)));
+        darkCurtain.style.setProperty('--curtain-scale', String((0.92 + eased * 0.08).toFixed(3)));
+        // Direct scroll-linked counter-shift across all 6 lanes
+        ribLanes.forEach((lane, idx) => {
+          const dir = idx % 2 === 0 ? -1 : 1;
+          const shift = dir * (1 - eased) * 140;
+          lane.style.setProperty('--lane-sy', `${shift.toFixed(1)}px`);
+        });
       }
-    // Keep floating bottom dock visible & clickable everywhere (matches floo.design)
-    if (bottomDock) bottomDock.classList.remove('is-dimmed');
+      if (bottomDock) bottomDock.classList.remove('is-dimmed');
+    }
+
+    // D2. Dynamic liquid gooey SVG blur morph on dock responding to scroll velocity
+    if (gooBlur && !reduced) {
+      const blur = Math.min(9.5, 6.5 + Math.abs(velocity) * 0.08);
+      gooBlur.setAttribute('stdDeviation', blur.toFixed(2));
     }
 
     // E. Dock active section spy
@@ -435,15 +579,44 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     }
     dockLinks.forEach((a) => a.classList.toggle('is-active', a.dataset.dockLink === activeId));
 
-    if (Math.abs(targetY - smoothY) > 0.35) raf = requestAnimationFrame(renderFrame);
+    if (wheelActive || Math.abs(targetY - smoothY) > 0.35 || (!reduced && Math.abs(velocity) > 0.25)) {
+      raf = requestAnimationFrame(renderFrame);
+    }
   };
 
   const kick = () => { if (!raf && running) raf = requestAnimationFrame(renderFrame); };
+  const onWheel = (e) => {
+    if (!canSmoothWheel || e.ctrlKey || e.metaKey) return;
+    if (isInsideScrollable(e.target)) return;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY;
+    if (!wheelActive) {
+      wheelCurrent = window.scrollY || 0;
+      wheelTarget = wheelCurrent;
+      wheelActive = true;
+    }
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - (window.innerHeight || 800));
+    wheelTarget = Math.min(maxScroll, Math.max(0, wheelTarget + dy));
+    kick();
+  };
+  const cancelWheel = () => { wheelActive = false; };
+  if (canSmoothWheel) {
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('mousedown', cancelWheel, { passive: true });
+    window.addEventListener('keydown', cancelWheel, { passive: true });
+  }
   window.addEventListener('scroll', kick, { passive: true });
   window.addEventListener('resize', kick, { passive: true });
   cleanups.push(() => {
     running = false;
+    wheelActive = false;
     if (raf) cancelAnimationFrame(raf);
+    if (canSmoothWheel) {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('mousedown', cancelWheel);
+      window.removeEventListener('keydown', cancelWheel);
+    }
     window.removeEventListener('scroll', kick);
     window.removeEventListener('resize', kick);
   });
@@ -599,8 +772,8 @@ function renderScheduleHtml(schedule) {
   if (!list.length) return '<p class="fd-sub">Syncing live schedule…</p>';
   return list
     .map(
-      (s) => `
-      <div class="fd-tl-row">
+      (s, i) => `
+      <div class="fd-tl-row fd-tl-row-anim" style="--d:${Math.min(i * 45, 270)}ms">
         <div class="fd-tl-time">
           <strong>${esc(s.day_label)}</strong>
           <span>${esc(fmtIst(s.starts_at, false))}</span>
@@ -693,7 +866,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <defs>
           <filter id="fd-goo">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="6.5" result="blur" />
+            <feGaussianBlur id="fd-goo-blur" in="SourceGraphic" stdDeviation="6.5" result="blur" />
             <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
             <feComposite in="SourceGraphic" in2="goo" operator="atop" />
           </filter>
@@ -709,6 +882,18 @@ export function renderPublicLanding(container, { onOpenLogin }) {
           <!-- 1. TWO-STAGE SCROLL-PINNED HERO (exact floo.design .intro.is-pinned!) -->
           <section class="fd-hero-pinned" data-hero-pinned>
             <div class="fd-hero-sticky">
+              <!-- Subtle 3D floating track ribbons behind hero (drift outward on scroll!) -->
+              <div class="fd-hero-ribbons" aria-hidden="true">
+                ${[
+                  { k: '01', v: 'AI & ML', cls: 'is-h1' },
+                  { k: '02', v: 'Cyber & Web3', cls: 'is-h2' },
+                  { k: '03', v: 'IoT & Smart', cls: 'is-h3' },
+                  { k: '04', v: 'MedTech', cls: 'is-h4' },
+                  { k: '05', v: 'FinTech', cls: 'is-h5' },
+                  { k: '06', v: 'Open Innov.', cls: 'is-h6' },
+                ].map((chip) => `<span class="fd-hero-rib ${chip.cls}" data-hero-rib><small>${chip.k}</small><strong>${chip.v}</strong></span>`).join('')}
+              </div>
+
               <div class="fd-hero-inner" data-fd-hero>
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                   <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" decoding="async" alt="" />
@@ -873,12 +1058,27 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                   <div class="fd-step-card">
                     <div class="fd-ruler-progress" aria-hidden="true"><i data-ruler-fill></i></div>
                     <div class="fd-step-body" data-step-body>
-                      <div class="fd-step-meta-row">
-                        <span class="fd-mono-tag" data-step-num>01 / 05</span>
-                        <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                      <div class="fd-step-grid">
+                        <div class="fd-step-copy">
+                          <div class="fd-step-meta-row">
+                            <span class="fd-mono-tag" data-step-num>01 / 05</span>
+                            <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
+                          </div>
+                          <h3 class="fd-step-title" data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
+                          <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
+                        </div>
+                        <div class="fd-sl-art-stage" aria-hidden="true">
+                          <div class="fd-sl-art fd-sl-art-soft" data-sl-art-soft></div>
+                          <div class="fd-sl-art fd-sl-art-sharp is-in" data-sl-art-sharp>
+                            <span class="fd-sl-art-kicker">${esc(JOURNEY_STEPS[0].artKicker)}</span>
+                            <strong class="fd-sl-art-val">${esc(JOURNEY_STEPS[0].artValue)}</strong>
+                            <span class="fd-sl-art-sub">${esc(JOURNEY_STEPS[0].artSub)}</span>
+                            <div class="fd-sl-art-bars">
+                              ${JOURNEY_STEPS[0].artBars.map((h) => `<i style="--bh:${h}%"></i>`).join('')}
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                      <h3 class="fd-step-title" data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
-                      <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
                     </div>
                   </div>
                 </div>
@@ -896,15 +1096,15 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               <p class="fd-sub">Four role-scoped portals with zero clutter and strict backend isolation.</p>
             </div>
 
-            <div class="fd-exp-list" data-fd-reveal>
+            <div class="fd-exp-list">
               ${[
                 { name: 'Admin Command Centre', role: 'Organisers · Leadership', desc: 'Check-in overview, participant roster, team-wise lab seating, coordinator shifts, judge progress, volunteers, announcements & reports.' },
                 { name: 'Lab Coordinator Desk', role: 'Assigned Lab Only', desc: 'Tracks individual participant IN/OUT strictly inside the assigned lab shift. Zero campus-gate or GPS tracking.' },
                 { name: 'Judge Evaluation Portal', role: 'Assigned Teams Only', desc: 'Uniform 6×10 = 60 rubric across all 6 tracks with independent, confidential scoring for every team.' },
                 { name: 'Participant My Venue', role: 'Private Venue Pass', desc: 'A calm, simple venue slip where participants can quickly check their assigned lab anytime.' },
                 { name: 'Volunteers & Live Ops', role: 'Shift Attendance', desc: 'Dedicated volunteer groups, timely announcements, schedule updates, and rapid on-ground support.' },
-              ].map((item) => `
-                <div class="fd-exp-row">
+              ].map((item, i) => `
+                <div class="fd-exp-row" data-fd-reveal style="--d:${i * 55}ms">
                   <div class="fd-exp-left">
                     <strong>${esc(item.name)}</strong>
                     <span>${esc(item.role)}</span>
@@ -986,16 +1186,18 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- TRANSPARENT SPACER: scrolling past .fd-sheet uncovers the FIXED dark 3D wall underneath! -->
       <div class="fd-reveal-spacer" data-reveal-spacer aria-hidden="true"></div>
 
-      <!-- 9. FIXED UNDERLAY DARK 3D MIRRORED RIBBON WALL (exact floo.design Bi config: wall 20deg, perspective 350px!) -->
+      <!-- 9. FIXED UNDERLAY DARK 3D MIRRORED RIBBON WALL (exact floo.design Bi: 3 ribbons/side, wall 20deg, perspective 350px!) -->
       <section class="fd-dark-curtain" data-fd-curtain aria-label="Open Command Portal">
         <div class="fd-rib-stage" aria-hidden="true">
           <div class="fd-rib-wall is-left">
-            <div class="fd-rib-lane is-l1">${makeRibbon([0, 1, 2, 3, 4])}</div>
-            <div class="fd-rib-lane is-l2">${makeRibbon([5, 6, 7, 8, 9])}</div>
+            <div class="fd-rib-lane is-l1" data-rib-lane>${makeRibbon([0, 1, 2, 3, 4])}</div>
+            <div class="fd-rib-lane is-l2" data-rib-lane>${makeRibbon([5, 6, 7, 8, 9])}</div>
+            <div class="fd-rib-lane is-l3" data-rib-lane>${makeRibbon([2, 7, 0, 4, 8])}</div>
           </div>
           <div class="fd-rib-wall is-right">
-            <div class="fd-rib-lane is-r1">${makeRibbon([3, 8, 0, 6, 1])}</div>
-            <div class="fd-rib-lane is-r2">${makeRibbon([9, 4, 2, 7, 5])}</div>
+            <div class="fd-rib-lane is-r1" data-rib-lane>${makeRibbon([3, 8, 0, 6, 1])}</div>
+            <div class="fd-rib-lane is-r2" data-rib-lane>${makeRibbon([9, 4, 2, 7, 5])}</div>
+            <div class="fd-rib-lane is-r3" data-rib-lane>${makeRibbon([1, 6, 9, 3, 0])}</div>
           </div>
         </div>
         <div class="fd-curtain-vignette" aria-hidden="true"></div>
