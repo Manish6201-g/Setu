@@ -381,15 +381,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   let activeStep = 0;
   let manualLockUntil = 0;
 
-  const moveGlider = (btn) => {
-    if (!rulerGlider || !rulerTrack || !btn) return;
-    // Let the active button expand to its capsule width first before measuring
-    const left = btn.offsetLeft;
-    const width = btn.offsetWidth;
-    rulerGlider.style.width = `${width}px`;
-    rulerGlider.style.transform = `translate3d(${left}px, 0, 0)`;
-  };
-
+  const moveGlider = () => {};
   const setStep = (idx, animateText = true) => {
     if (idx === activeStep && animateText) return;
     const step = JOURNEY_STEPS[idx];
@@ -399,7 +391,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       b.classList.toggle('is-active', i === idx);
       b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
     });
-    requestAnimationFrame(() => moveGlider(rulerBtns[idx]));
     const apply = () => {
       if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
       if (stepTitle) {
@@ -907,22 +898,22 @@ export function renderPublicLanding(container, { onOpenLogin }) {
   const teamsCount = data.stats?.teamsCount ?? 0;
   const labsCount = data.stats?.labsCount ?? 6;
 
-  // Shared SHASTRA 3D marquee deck (lit cards + empty ghost wireframe frames for exact floo.design depth!)
+  // Shared SHASTRA 3D marquee deck — crisp minimal gallery tiles + ghost frames (zero text clutter!)
   const deck = [
     { kind: 'logo' },
-    { kind: 'lit', k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
+    { kind: 'lit', k: '01', v: 'AI & ML', sub: 'Track Winner', tone: 'indigo' },
     { kind: 'ghost' },
-    { kind: 'lit', k: 'RUBRIC', v: '6 × 10 = 60 Marks' },
-    { kind: 'lit', k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
+    { kind: 'lit', k: 'RUBRIC', v: '6 × 10', sub: '60 Total Marks', tone: 'ink' },
+    { kind: 'lit', k: '02', v: 'Cyber & Web3', sub: 'Track Winner', tone: 'emerald' },
     { kind: 'ghost' },
-    { kind: 'lit', k: 'AWARDS', v: '6 Track Winners + Top 3' },
-    { kind: 'lit', k: 'TRACK 03', v: tracks[2]?.name || 'Smart Cities & IoT' },
+    { kind: 'lit', k: 'PODIUM', v: 'Top 3', sub: '+ 6 Track Champs', tone: 'amber' },
+    { kind: 'lit', k: '03', v: 'IoT & Smart', sub: 'Track Winner', tone: 'sky' },
     { kind: 'ghost' },
-    { kind: 'lit', k: 'TRACK 04', v: tracks[3]?.name || 'Healthcare & MedTech' },
-    { kind: 'lit', k: 'BUILD', v: '24 Continuous Hours' },
+    { kind: 'lit', k: '04', v: 'MedTech', sub: 'Track Winner', tone: 'rose' },
+    { kind: 'lit', k: 'BUILD', v: '24 Hrs', sub: 'Non-stop Sprint', tone: 'slate' },
     { kind: 'ghost' },
-    { kind: 'lit', k: 'TRACK 05', v: tracks[4]?.name || 'FinTech & EdTech' },
-    { kind: 'lit', k: 'TRACK 06', v: tracks[5]?.name || 'Open Innovation' },
+    { kind: 'lit', k: '05', v: 'FinTech', sub: 'Track Winner', tone: 'violet' },
+    { kind: 'lit', k: '06', v: 'Open Innov.', sub: 'No Boundaries', tone: 'teal' },
   ];
 
   const renderM3dLane = (indices, theme = 'dark') => {
@@ -933,7 +924,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
         if (c.kind === 'logo') {
           return `<div class="fd-m3d-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
         }
-        return `<div class="fd-m3d-card is-lit is-${theme}"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
+        return `<div class="fd-m3d-card is-lit is-${theme} tone-${c.tone}"><span>${esc(c.k)}</span><div class="fd-m3d-bottom"><strong>${esc(c.v)}</strong><small>${esc(c.sub)}</small></div></div>`;
       })
       .join('');
     return `<div class="fd-m3d-lane" data-m3d-lane><div class="fd-m3d-track" data-m3d-track><div class="fd-m3d-chunk">${cards}</div><div class="fd-m3d-chunk" aria-hidden="true">${cards}</div></div></div>`;
