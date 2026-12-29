@@ -165,13 +165,13 @@ function initHalftoneCanvas(canvas, reduced) {
     const dotBaseColor = (cs.getPropertyValue('--fd-dot') || '#c6cad8').trim();
     const dotActiveColor = (cs.getPropertyValue('--fd-ink') || '#4c4d61').trim();
     ctx.clearRect(0, 0, w, h);
-    const gap = 16;
+    const gap = 14;
     const cols = Math.ceil(w / gap) + 1;
     const rows = Math.ceil(h / gap) + 1;
-    const cx1 = w * (0.26 + Math.sin(t * 0.55 + scrollP * 1.4) * 0.16);
-    const cy1 = h * (0.48 + Math.cos(t * 0.42) * 0.14);
-    const cx2 = w * (0.76 - Math.sin(t * 0.48) * 0.14);
-    const cy2 = h * (0.36 + Math.sin(t * 0.36 + scrollP) * 0.14);
+    const cx1 = w * (0.24 + Math.sin(t * 0.45 + scrollP * 1.2) * 0.14);
+    const cy1 = h * (0.45 + Math.cos(t * 0.36) * 0.12);
+    const cx2 = w * (0.78 - Math.sin(t * 0.4) * 0.13);
+    const cy2 = h * (0.34 + Math.sin(t * 0.32 + scrollP) * 0.13);
 
     for (let r = 0; r < rows; r++) {
       const y = r * gap;
@@ -181,16 +181,16 @@ function initHalftoneCanvas(canvas, reduced) {
         const d2 = Math.hypot(x - cx2, y - cy2);
         const dm = mx >= 0 ? Math.hypot(x - mx, y - my) : 9999;
 
-        const w1 = Math.max(0, 1 - d1 / (w * 0.42));
-        const w2 = Math.max(0, 0.85 - d2 / (w * 0.36));
-        const cursorBoost = Math.max(0, 1 - dm / 190);
-        const ripple = reduced ? 0 : Math.sin(d1 * 0.024 - t * 2.0) * 0.16 + Math.cos(x * 0.014 + y * 0.011 + t) * 0.1;
+        const w1 = Math.max(0, 0.92 - d1 / (w * 0.44));
+        const w2 = Math.max(0, 0.85 - d2 / (w * 0.38));
+        const cursorBoost = Math.max(0, 1 - dm / 170);
+        const ripple = reduced ? 0 : Math.sin(d1 * 0.022 - t * 1.6) * 0.12 + Math.cos(x * 0.012 + y * 0.01 + t * 0.9) * 0.08;
 
-        const energy = w1 + w2 + ripple + cursorBoost * 1.15;
-        if (energy < 0.18) continue;
-        const radius = Math.max(0.75, Math.min(5.2, energy * 2.35));
-        ctx.fillStyle = cursorBoost > 0.2 ? dotActiveColor : dotBaseColor;
-        ctx.globalAlpha = Math.min(0.78, 0.14 + energy * 0.34);
+        const energy = w1 + w2 + ripple + cursorBoost * 0.95;
+        if (energy < 0.22) continue;
+        const radius = Math.max(0.65, Math.min(3.1, energy * 1.65));
+        ctx.fillStyle = cursorBoost > 0.25 ? dotActiveColor : dotBaseColor;
+        ctx.globalAlpha = Math.min(0.62, 0.12 + energy * 0.32);
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -260,7 +260,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const heroCopy = root.querySelector('[data-fd-hero]');
   const heroBioStage = root.querySelector('[data-fd-bio-stage]');
   const heroBioHl = heroBioStage?.querySelector('[data-hl-draw]');
-  const heroRibbons = Array.from(root.querySelectorAll('[data-hero-rib]'));
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
   const tracksSection = root.querySelector('#tracks');
@@ -276,7 +275,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
-  // Scroll-pinned 5-step ruler (matches floo.design .sl__pin!)
+  // Scroll-pinned 5-step tick-mark ruler (exact floo.design .sl--ruler!)
   const rulerSection = root.querySelector('[data-ruler-scroll]');
   const rulerTrack = root.querySelector('[data-ruler-track]');
   const rulerGlider = root.querySelector('[data-ruler-glider]');
@@ -304,14 +303,11 @@ function mountLandingInteractions(root, { onOpenLogin }) {
 
   const moveGlider = (btn) => {
     if (!rulerGlider || !rulerTrack || !btn) return;
-    rulerGlider.style.width = `${btn.offsetWidth}px`;
-    rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0) scaleX(1.06)`;
-    clearTimeout(moveGlider._t);
-    moveGlider._t = setTimeout(() => {
-      if (rulerGlider) {
-        rulerGlider.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0) scaleX(1)`;
-      }
-    }, 180);
+    // Let the active button expand to its capsule width first before measuring
+    const left = btn.offsetLeft;
+    const width = btn.offsetWidth;
+    rulerGlider.style.width = `${width}px`;
+    rulerGlider.style.transform = `translate3d(${left}px, 0, 0)`;
   };
 
   const setStep = (idx, animateText = true) => {
@@ -323,7 +319,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       b.classList.toggle('is-active', i === idx);
       b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
     });
-    moveGlider(rulerBtns[idx]);
+    requestAnimationFrame(() => moveGlider(rulerBtns[idx]));
     const apply = () => {
       if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
       if (stepTitle) {
@@ -472,18 +468,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
       heroCopy.toggleAttribute('inert', hideHero);
 
-      // Drifting floating hero track ribbons (spread outward & upward with 3D perspective on scroll!)
-      heroRibbons.forEach((el, idx) => {
-        const side = idx % 2 === 0 ? -1 : 1;
-        const speed = 0.7 + (idx % 3) * 0.38;
-        const tx = side * outEase * (120 + (idx % 3) * 55);
-        const ty = -outEase * (160 * speed) + (Math.sin(hp * Math.PI * 2 + idx) * 8);
-        const rz = side * (4 + (idx % 3) * 3) + side * outEase * 14;
-        const sc = 1 - outEase * 0.14;
-        el.style.transform = `perspective(700px) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotateY(${(side * 16).toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
-        el.style.opacity = String(Math.max(0, (1 - outEase * 1.15) * 0.88).toFixed(3));
-      });
-
       // Stage 2: Centered bio statement rises & sharpens into the exact same pinned viewport (0.30 -> 0.72)
       const inP = Math.min(1, Math.max(0, (hp - 0.30) / 0.42));
       const inEase = srEaseOutQuart(inP);
@@ -566,7 +550,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
 
     // D2. Dynamic liquid gooey SVG blur morph on dock responding to scroll velocity
     if (gooBlur && !reduced) {
-      const blur = Math.min(9.5, 6.5 + Math.abs(velocity) * 0.08);
+      const blur = Math.min(10.5, 8.0 + Math.abs(velocity) * 0.08);
       gooBlur.setAttribute('stdDeviation', blur.toFixed(2));
     }
 
@@ -835,39 +819,30 @@ export function renderPublicLanding(container, { onOpenLogin }) {
   const teamsCount = data.stats?.teamsCount ?? 0;
   const labsCount = data.stats?.labsCount ?? 6;
 
-  // Build mirrored 3D ribbon cards (matches floo.design Bi config: 3 ribbons per side, perspective 350px, 20deg wall)
-  const ribbonItems = [
-    { k: 'SHASTRA 2027', v: 'Mind Over Weapon', img: true },
-    { k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
-    { k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
-    { k: 'RUBRIC', v: '6 × 10 = 60 Marks' },
-    { k: 'TRACK 03', v: tracks[2]?.name || 'Smart Cities & IoT' },
-    { k: 'AWARDS', v: '6 Track Winners + Top 3' },
-    { k: 'TRACK 04', v: tracks[3]?.name || 'Healthcare & MedTech' },
-    { k: 'BUILD', v: '24 Continuous Hours' },
-    { k: 'TRACK 05', v: tracks[4]?.name || 'FinTech & EdTech' },
-    { k: 'TRACK 06', v: tracks[5]?.name || 'Open Innovation' },
+  // Build spatial 3D gallery cards + dark outline ghost frames (exact floo.design step_6_shot_1.png!)
+  const curtainTiles = [
+    { pos: 't1', kind: 'card', k: 'SHASTRA 2027', v: 'Mind Over Weapon', img: true },
+    { pos: 't2', kind: 'card', k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
+    { pos: 't3', kind: 'card', k: 'RUBRIC', v: '6 × 10 = 60 Marks' },
+    { pos: 't4', kind: 'card', k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
+    { pos: 'm1', kind: 'ghost' },
+    { pos: 'm2', kind: 'ghost' },
+    { pos: 'm3', kind: 'ghost' },
+    { pos: 'm4', kind: 'ghost' },
+    { pos: 'b1', kind: 'card', k: 'AWARDS', v: '6 Track Winners + Top 3' },
+    { pos: 'b2', kind: 'card', k: 'TRACK 03', v: tracks[2]?.name || 'Smart Cities & IoT' },
+    { pos: 'b3', kind: 'card', k: 'TRACK 04', v: tracks[3]?.name || 'Healthcare & MedTech' },
+    { pos: 'b4', kind: 'card', k: 'BUILD', v: '24 Continuous Hours' },
   ];
-
-  const makeRibbon = (indices) => {
-    const cards = indices
-      .map((i) => {
-        const c = ribbonItems[i % ribbonItems.length];
-        if (c.img) return `<div class="fd-rib-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
-        return `<div class="fd-rib-card"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
-      })
-      .join('');
-    return `<div class="fd-rib-chunk">${cards}</div><div class="fd-rib-chunk" aria-hidden="true">${cards}</div>`;
-  };
 
   container.innerHTML = `
     <div class="fd-landing hl-armed" id="top">
-      <!-- Real SVG Liquid Gooey Filter (exact floo.design feGaussianBlur + feColorMatrix trick!) -->
+      <!-- Real SVG Liquid Gooey Filter (exact floo.design thick wet liquid necks!) -->
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <defs>
           <filter id="fd-goo">
-            <feGaussianBlur id="fd-goo-blur" in="SourceGraphic" stdDeviation="6.5" result="blur" />
-            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+            <feGaussianBlur id="fd-goo-blur" in="SourceGraphic" stdDeviation="8" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="goo" />
             <feComposite in="SourceGraphic" in2="goo" operator="atop" />
           </filter>
         </defs>
@@ -879,21 +854,9 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. TWO-STAGE SCROLL-PINNED HERO (exact floo.design .intro.is-pinned!) -->
+          <!-- 1. ULTRA-CLEAN TWO-STAGE SCROLL-PINNED HERO (exact floo.design step_2_media_0.png!) -->
           <section class="fd-hero-pinned" data-hero-pinned>
             <div class="fd-hero-sticky">
-              <!-- Subtle 3D floating track ribbons behind hero (drift outward on scroll!) -->
-              <div class="fd-hero-ribbons" aria-hidden="true">
-                ${[
-                  { k: '01', v: 'AI & ML', cls: 'is-h1' },
-                  { k: '02', v: 'Cyber & Web3', cls: 'is-h2' },
-                  { k: '03', v: 'IoT & Smart', cls: 'is-h3' },
-                  { k: '04', v: 'MedTech', cls: 'is-h4' },
-                  { k: '05', v: 'FinTech', cls: 'is-h5' },
-                  { k: '06', v: 'Open Innov.', cls: 'is-h6' },
-                ].map((chip) => `<span class="fd-hero-rib ${chip.cls}" data-hero-rib><small>${chip.k}</small><strong>${chip.v}</strong></span>`).join('')}
-              </div>
-
               <div class="fd-hero-inner" data-fd-hero>
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                   <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" decoding="async" alt="" />
@@ -1186,19 +1149,18 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- TRANSPARENT SPACER: scrolling past .fd-sheet uncovers the FIXED dark 3D wall underneath! -->
       <div class="fd-reveal-spacer" data-reveal-spacer aria-hidden="true"></div>
 
-      <!-- 9. FIXED UNDERLAY DARK 3D MIRRORED RIBBON WALL (exact floo.design Bi: 3 ribbons/side, wall 20deg, perspective 350px!) -->
+      <!-- 9. EXACT DARK 3D GALLERY REVEAL (curved lit cards + empty thin-outlined ghost frames — step_6_shot_1.png!) -->
       <section class="fd-dark-curtain" data-fd-curtain aria-label="Open Command Portal">
-        <div class="fd-rib-stage" aria-hidden="true">
-          <div class="fd-rib-wall is-left">
-            <div class="fd-rib-lane is-l1" data-rib-lane>${makeRibbon([0, 1, 2, 3, 4])}</div>
-            <div class="fd-rib-lane is-l2" data-rib-lane>${makeRibbon([5, 6, 7, 8, 9])}</div>
-            <div class="fd-rib-lane is-l3" data-rib-lane>${makeRibbon([2, 7, 0, 4, 8])}</div>
-          </div>
-          <div class="fd-rib-wall is-right">
-            <div class="fd-rib-lane is-r1" data-rib-lane>${makeRibbon([3, 8, 0, 6, 1])}</div>
-            <div class="fd-rib-lane is-r2" data-rib-lane>${makeRibbon([9, 4, 2, 7, 5])}</div>
-            <div class="fd-rib-lane is-r3" data-rib-lane>${makeRibbon([1, 6, 9, 3, 0])}</div>
-          </div>
+        <div class="fd-space-stage" aria-hidden="true">
+          ${curtainTiles.map((tile) => {
+            if (tile.kind === 'ghost') {
+              return `<div class="fd-space-tile is-ghost is-${tile.pos}" data-rib-lane></div>`;
+            }
+            if (tile.img) {
+              return `<div class="fd-space-tile is-logo is-${tile.pos}" data-rib-lane><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
+            }
+            return `<div class="fd-space-tile is-lit is-${tile.pos}" data-rib-lane><span>${esc(tile.k)}</span><strong>${esc(tile.v)}</strong></div>`;
+          }).join('')}
         </div>
         <div class="fd-curtain-vignette" aria-hidden="true"></div>
 
