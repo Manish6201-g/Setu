@@ -226,7 +226,9 @@ export function createServer() {
       const started = performance.now();
       let statusCode = 200;
       try {
-        router.checkRateLimit(`api-ip:${getClientIp(req)}`, 300, 60_000);
+        if (pathname !== '/api/v1/health') {
+          router.checkRateLimit(`api-ip:${getClientIp(req)}`, 2000, 60_000);
+        }
         const match = router.match(req.method, pathname);
         if (!match) throw new HttpError(404, `Endpoint not found: ${req.method} ${pathname}`);
         req.params = match.params;

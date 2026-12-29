@@ -36,7 +36,7 @@ export function registerOverviewRoutes(router) {
       winnerStructure: WINNER_STRUCTURE,
       appearance,
       stats: { teamsCount, labsCount, seatsTotal },
-    }, 30_000);
+    }, 60_000);
   });
 
   // Update global public + portal theme/palette (Admin only, stored in event_settings)
