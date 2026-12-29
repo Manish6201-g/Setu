@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { esc, fmtIst, timeAgo } from '../state.js';
 import { icon } from '../icons.js';
-import { kpiCard, badge, stateBadge, statusBadge, openModal, closeModal, toast } from '../components.js';
+import { kpiCard, badge, stateBadge, statusBadge, openModal, closeModal, toast, debounce } from '../components.js';
 
 const REASONS = ['Refreshment', 'Washroom', 'Medical', 'Personal', 'Other'];
 
@@ -196,7 +196,8 @@ function renderScannerDesk(el, data, ctx) {
     }));
   };
   renderMatches();
-  el.querySelector('#scan-search').addEventListener('input', (e) => renderMatches(e.target.value));
+  const debouncedSearch = debounce((v) => renderMatches(v), 300);
+  el.querySelector('#scan-search').addEventListener('input', (e) => debouncedSearch(e.target.value));
 
   el.querySelector('#scan-toggle-btn').addEventListener('click', async (e) => {
     const btn = e.target;

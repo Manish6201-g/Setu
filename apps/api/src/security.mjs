@@ -53,6 +53,31 @@ export async function createSession(userId, req) {
   return { rawToken, expiresAt };
 }
 
+export const ALL_ROLES = new Set([
+  'super_admin',
+  'event_admin',
+  'president',
+  'vp',
+  'gen_sec',
+  'joint_sec',
+  'checkin_coordinator',
+  'lab_coordinator',
+  'judge',
+  'security_staff',
+  'volunteer',
+  'team_leader',
+  'participant',
+]);
+
+export async function cleanupExpiredSessions() {
+  try {
+    const res = await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIsoUtc());
+    return res?.changes || 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function revokeSession(rawToken) {
   if (!rawToken) return;
   await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));

@@ -12,7 +12,8 @@
     "dev": "node --watch apps/api/src/server.mjs",
     "seed": "node apps/api/src/seed.mjs --force",
     "test": "node --test apps/api/test/*.test.mjs",
-    "build:web": "node infrastructure/scripts/build-web.mjs"
+    "build:web": "node infrastructure/scripts/build-web.mjs",
+    "backup": "node infrastructure/scripts/backup-db.mjs"
   },
   "dependencies": {
     "pg": "^8.16.3"

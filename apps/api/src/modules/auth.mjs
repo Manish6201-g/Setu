@@ -1,5 +1,6 @@
 import { db, getEventIdFromReq, runTx } from '../db.mjs';
 import {
+  ALL_ROLES,
   newId,
   hashPassword,
   verifyPassword,
@@ -45,8 +46,9 @@ async function buildUserProfile(user, eventId) {
 export function registerAuthRoutes(router) {
   // Public login
   router.post('/api/v1/auth/login', async (req, res) => {
-    router.checkRateLimit(`login:${getClientIp(req)}`, 30, 60_000);
+    router.checkRateLimit(`login-ip:${getClientIp(req)}`, 20, 60_000);
     const email = asEmail(req.body?.email);
+    router.checkRateLimit(`login-email:${email}`, 10, 60_000);
     const password = asString(req.body?.password, 'Password', { required: true, min: 4, max: 128 });
 
     const row = await db
@@ -121,6 +123,10 @@ export function registerAuthRoutes(router) {
     const password = asString(req.body?.password, 'Password', { required: true, min: 8, max: 128 });
     const phone = asString(req.body?.phone, 'Phone', { max: 30 });
     const roleCode = asString(req.body?.roleCode, 'Role', { required: true, max: 50 });
+    if (!ALL_ROLES.has(roleCode)) throw new HttpError(400, 'Invalid role code');
+    if (roleCode === 'super_admin' && actor.role !== 'super_admin') {
+      throw new HttpError(403, 'Only a Super Admin can assign the super_admin role');
+    }
 
     const exists = await db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
     if (exists) throw new HttpError(409, 'Email already in use');
@@ -171,6 +177,10 @@ export function registerAuthRoutes(router) {
 
     const isActive = req.body?.isActive != null ? (req.body.isActive ? 1 : 0) : target.is_active;
     const roleCode = req.body?.roleCode ? asString(req.body.roleCode, 'Role', { required: true }) : target.role_code;
+    if (!ALL_ROLES.has(roleCode)) throw new HttpError(400, 'Invalid role code');
+    if ((target.role_code === 'super_admin' || roleCode === 'super_admin') && actor.role !== 'super_admin') {
+      throw new HttpError(403, 'Only a Super Admin can modify or assign the super_admin role');
+    }
     await db.prepare('UPDATE users SET is_active = ?, role_code = ?, updated_at = ? WHERE id = ?').run(
       isActive,
       roleCode,

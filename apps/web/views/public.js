@@ -680,7 +680,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
     const cards = indices
       .map((i) => {
         const c = ribbonItems[i % ribbonItems.length];
-        if (c.img) return `<div class="fd-rib-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" alt="" /></div>`;
+        if (c.img) return `<div class="fd-rib-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
         return `<div class="fd-rib-card"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
       })
       .join('');
@@ -711,7 +711,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
             <div class="fd-hero-sticky">
               <div class="fd-hero-inner" data-fd-hero>
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
-                  <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+                  <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" decoding="async" alt="" />
                 </div>
 
                 <div class="fd-brand-row fd-enter" style="--ed:80ms">
@@ -812,7 +812,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               <div class="fd-tilt-frame" data-fd-tilt>
                 <div class="fd-tilt-shine" aria-hidden="true"></div>
                 <div class="fd-tilt-logo">
-                  <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
+                  <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
                 </div>
                 <div class="fd-tilt-stats">
                   <div><strong>1,000+</strong><span>Target</span></div>
@@ -1004,7 +1004,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
           <p class="fd-curtain-kicker">Let’s build yours</p>
           <button type="button" class="fd-curtain-pill fd-sheen-dark" data-open-login data-magnetic>
             <span class="fd-curtain-emblem" aria-hidden="true">
-              <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+              <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" />
             </span>
             <span class="fd-curtain-text">
               <strong>Open Command Portal</strong>
@@ -1023,7 +1023,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
         </div>
         <div class="fd-dock-content">
           <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
-            <img src="/assets/shastra-logo.jpg?v=2" alt="" />
+            <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" />
           </button>
           <div class="fd-dock-links">
             <a href="#tracks" data-dock-link="tracks">Tracks</a>
@@ -1075,7 +1075,7 @@ export function renderLoginPage(container, { onBack, onLoggedIn }) {
     <div class="auth-page">
       <aside class="auth-aside">
         <div class="auth-logo-wrap">
-          <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
+          <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" decoding="async" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
         </div>
         <div class="stack">
           <h1 style="font-size:30px;line-height:1.2;color:var(--gold-300)">One portal for every SHASTRA 2027 role.</h1>

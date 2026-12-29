@@ -372,3 +372,58 @@ test('PostgreSQL placeholder converter and in-memory TTL cache', async () => {
   cacheInvalidatePrefix('venue:');
   assert.equal(cacheGet('venue:u1:e1'), undefined);
 });
+
+test('Plan hardening: X-Request-Id, RBAC super_admin lock, pagination cap, metrics & appearance sync', async () => {
+  // 1. X-Request-Id header & p95Ms on health
+  const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+  assert.equal(healthRes.status, 200);
+  assert.ok(healthRes.headers.get('x-request-id'));
+  const healthBody = await healthRes.json();
+  assert.equal(typeof healthBody.p95Ms, 'number');
+
+  // 2. Non-super_admin (president) cannot create or assign super_admin; invalid role returns 400
+  const presidentToken = await login('president@codezen.in', 'Admin@2027');
+  const escCreate = await req('/api/v1/users', {
+    method: 'POST',
+    token: presidentToken,
+    body: { fullName: 'Bad Actor', email: 'bad.actor@test.in', password: 'Password@123', roleCode: 'super_admin' },
+  });
+  assert.equal(escCreate.status, 403);
+
+  const badRole = await req('/api/v1/users', {
+    method: 'POST',
+    token: presidentToken,
+    body: { fullName: 'Bad Role', email: 'bad.role@test.in', password: 'Password@123', roleCode: 'root_hacker' },
+  });
+  assert.equal(badRole.status, 400);
+
+  // 3. Metrics endpoint requires admin (403 for participant, 200 for super_admin)
+  const partToken = await login('aarav@team.shasthra.in', 'Part@2027');
+  const deniedMetrics = await req('/api/v1/metrics', { token: partToken });
+  assert.equal(deniedMetrics.status, 403);
+
+  const adminToken = await login('admin@shasthra.in', 'Admin@2027');
+  const metrics = await req('/api/v1/metrics', { token: adminToken });
+  assert.equal(metrics.status, 200);
+  assert.equal(typeof metrics.json.latency.p95Ms, 'number');
+
+  // 4. Server-side pagination max cap (200) on participants & audit-logs
+  const pCap = await req('/api/v1/participants?limit=9999', { token: adminToken });
+  assert.equal(pCap.status, 200);
+  assert.ok(pCap.json.limit <= 200);
+
+  const aCap = await req('/api/v1/audit-logs?limit=9999', { token: adminToken });
+  assert.equal(aCap.status, 200);
+  assert.equal(aCap.json.pagination.limit, 200);
+
+  // 5. Appearance global sync persists & updates public event immediately
+  const setApp = await req('/api/v1/event/appearance', {
+    method: 'PUT',
+    token: adminToken,
+    body: { theme: 'dark', palette: 'gold' },
+  });
+  assert.equal(setApp.status, 200);
+  const pubAfter = await req('/api/v1/public/event');
+  assert.equal(pubAfter.status, 200);
+  assert.deepEqual(pubAfter.json.appearance, { theme: 'dark', palette: 'gold' });
+});

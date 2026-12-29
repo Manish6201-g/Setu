@@ -1,12 +1,14 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { CONFIG, WEB_DIR } from './config.mjs';
+import { ADMIN_ROLES, CONFIG, WEB_DIR } from './config.mjs';
 import { initSchema, getEventIdFromReq, dbDriver } from './db.mjs';
 import { seedDatabase } from './seed.mjs';
 import { Router, readJsonBody, sendJson } from './router.mjs';
-import { getAuthUser, getClientIp, HttpError, requireAuth } from './security.mjs';
+import { cleanupExpiredSessions, getAuthUser, getClientIp, HttpError, requireAuth, requireRoles } from './security.mjs';
 import { addSseClient, getConnectedCount } from './realtime.mjs';
 import { registerAuthRoutes } from './modules/auth.mjs';
 import { registerOverviewRoutes } from './modules/overview.mjs';
@@ -19,10 +21,60 @@ import { registerOperationsRoutes } from './modules/operations.mjs';
 import { registerReportRoutes } from './modules/reports.mjs';
 
 await initSchema();
+await cleanupExpiredSessions();
 if (CONFIG.seedOnEmpty) {
   const r = await seedDatabase({ force: false });
   if (r.seeded) console.log('[db] Loaded initial SHASTRA 2027 sample dataset');
 }
+
+// Rolling API latency ring buffer (last 500 requests) for P50/P95/P99 monitoring
+const MAX_SAMPLES = 500;
+const latencySamples = [];
+let totalApiRequests = 0;
+let totalApiErrors = 0;
+let slowApiCount = 0;
+
+function recordLatency(ms, status) {
+  totalApiRequests += 1;
+  if (status >= 500) totalApiErrors += 1;
+  if (ms >= 500) slowApiCount += 1;
+  latencySamples.push(ms);
+  if (latencySamples.length > MAX_SAMPLES) latencySamples.shift();
+}
+
+function getLatencyMetrics() {
+  if (latencySamples.length === 0) {
+    return { p50Ms: 0, p95Ms: 0, p99Ms: 0, samples: 0, totalRequests: totalApiRequests, errorCount: totalApiErrors, slowCount: slowApiCount };
+  }
+  const sorted = [...latencySamples].sort((a, b) => a - b);
+  const pick = (p) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] * 10) / 10;
+  return {
+    p50Ms: pick(0.5),
+    p95Ms: pick(0.95),
+    p99Ms: pick(0.99),
+    samples: sorted.length,
+    totalRequests: totalApiRequests,
+    errorCount: totalApiErrors,
+    slowCount: slowApiCount,
+  };
+}
+
+function logStructured(level, payload) {
+  const entry = {
+    ts: new Date().toISOString(),
+    level,
+    service: 'shasthra-command-api',
+    ...payload,
+  };
+  if (level === 'error') console.error(JSON.stringify(entry));
+  else console.log(JSON.stringify(entry));
+}
+
+// Periodic expired-session cleanup (hourly, unref so it never blocks shutdown)
+const sessionPruneTimer = setInterval(() => {
+  cleanupExpiredSessions().catch(() => {});
+}, 60 * 60 * 1000);
+if (sessionPruneTimer.unref) sessionPruneTimer.unref();
 
 const router = new Router();
 
@@ -34,7 +86,23 @@ router.get('/api/v1/health', async () => ({
   timestampUtc: new Date().toISOString(),
   uptimeSec: Math.round(process.uptime()),
   realtimeConnections: getConnectedCount(),
+  p95Ms: getLatencyMetrics().p95Ms,
 }));
+
+// Admin-only latency & reliability metrics (Item 32: P95 latency monitoring)
+router.get('/api/v1/metrics', async (req) => {
+  requireRoles(req, ADMIN_ROLES);
+  const mem = process.memoryUsage();
+  return {
+    uptimeSec: Math.round(process.uptime()),
+    realtimeConnections: getConnectedCount(),
+    latency: getLatencyMetrics(),
+    memoryMb: {
+      rss: Math.round(mem.rss / 1024 / 1024),
+      heapUsed: Math.round(mem.heapUsed / 1024 / 1024),
+    },
+  };
+});
 
 // Real-time scoped Server-Sent Events stream (staff ONLY — disabled for participants!)
 router.get('/api/v1/events/stream', async (req, res) => {
@@ -87,7 +155,9 @@ function applySecurityHeaders(req, res) {
   }
 }
 
-function serveStatic(res, pathname) {
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg']);
+
+function serveStatic(req, res, pathname) {
   const clean = pathname === '/' ? '/index.html' : pathname;
   let filePath = path.normalize(path.join(WEB_DIR, clean));
   // Prevent directory traversal
@@ -107,15 +177,38 @@ function serveStatic(res, pathname) {
   }
   const ext = path.extname(filePath).toLowerCase();
   const isHtml = ext === '.html';
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isHtml || CONFIG.nodeEnv !== 'production' ? 'no-cache' : 'public, max-age=300, must-revalidate',
-  });
+  };
+  if (COMPRESSIBLE_EXTS.has(ext)) {
+    const raw = fs.readFileSync(filePath);
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    headers.Vary = 'Accept-Encoding';
+    let body = raw;
+    if (raw.length >= 1024 && /\bbr\b/i.test(acceptEnc)) {
+      body = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+      headers['Content-Encoding'] = 'br';
+    } else if (raw.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
+      body = zlib.gzipSync(raw, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(body);
+    return;
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 }
 
 export function createServer() {
   return http.createServer(async (req, res) => {
+    const incomingReqId = String(req.headers['x-request-id'] || '').trim();
+    const requestId = /^[a-zA-Z0-9._-]{6,64}$/.test(incomingReqId) ? incomingReqId : crypto.randomUUID();
+    req.id = requestId;
+    res.setHeader('X-Request-Id', requestId);
+
     applySecurityHeaders(req, res);
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -128,12 +221,17 @@ export function createServer() {
     req.query = Object.fromEntries(url.searchParams.entries());
 
     if (pathname.startsWith('/api/')) {
+      const started = performance.now();
+      let statusCode = 200;
       try {
-        router.checkRateLimit(`api:${getClientIp(req)}`, 300, 60_000);
+        router.checkRateLimit(`api-ip:${getClientIp(req)}`, 300, 60_000);
         const match = router.match(req.method, pathname);
         if (!match) throw new HttpError(404, `Endpoint not found: ${req.method} ${pathname}`);
         req.params = match.params;
         req.user = await getAuthUser(req);
+        if (req.user) {
+          router.checkRateLimit(`api-user:${req.user.id}`, 600, 60_000);
+        }
         if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
           req.body = await readJsonBody(req);
         } else {
@@ -143,24 +241,54 @@ export function createServer() {
         const out = await match.handler(req, res);
         if (res.headersSent || out === undefined) return;
         if (out && typeof out === 'object' && 'status' in out && 'body' in out) {
-          sendJson(res, out.status, out.body);
+          statusCode = out.status;
+          sendJson(res, out.status, out.body, req);
         } else {
-          sendJson(res, 200, out);
+          statusCode = 200;
+          sendJson(res, 200, out, req);
         }
       } catch (err) {
-        const status = err instanceof HttpError ? err.status : 500;
-        if (status >= 500) console.error('[api error]', req.method, pathname, err);
-        if (!res.headersSent) {
-          sendJson(res, status, {
-            error: err instanceof HttpError ? err.message : 'Internal server error',
-            ...(err?.details ? { details: err.details } : {}),
+        statusCode = err instanceof HttpError ? err.status : 500;
+        if (statusCode === 429 && err?.retryAfterSec) {
+          res.setHeader('Retry-After', String(err.retryAfterSec));
+        }
+        if (statusCode >= 500) {
+          logStructured('error', {
+            requestId,
+            method: req.method,
+            path: pathname,
+            status: statusCode,
+            userRole: req.user?.role || null,
+            error: err?.message || 'Internal server error',
           });
+        }
+        if (!res.headersSent) {
+          sendJson(res, statusCode, {
+            error: err instanceof HttpError ? err.message : 'Internal server error',
+            requestId,
+            ...(err?.details ? { details: err.details } : {}),
+          }, req);
+        }
+      } finally {
+        const ms = performance.now() - started;
+        if (pathname !== '/api/v1/events/stream') {
+          recordLatency(ms, statusCode);
+          if (ms >= 500 && statusCode < 500) {
+            logStructured('warn', {
+              requestId,
+              event: 'slow_request',
+              method: req.method,
+              path: pathname,
+              status: statusCode,
+              durationMs: Math.round(ms * 10) / 10,
+            });
+          }
         }
       }
       return;
     }
 
-    serveStatic(res, pathname);
+    serveStatic(req, res, pathname);
   });
 }
 

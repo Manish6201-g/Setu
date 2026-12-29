@@ -20,6 +20,7 @@ import {
   corbelHatchedBars,
   corbelHeatmap,
   corbelDonut,
+  debounce,
 } from '../components.js';
 import { renderAdminOpsSection } from './admin-ops.js?v=5';
 
@@ -484,7 +485,8 @@ async function renderParticipants(el, ctx, isAdmin = true) {
     </div>
   `;
   draw();
-  el.querySelector('#p-search').addEventListener('input', (e) => draw(e.target.value, el.querySelector('#p-filter').value));
+  const debouncedDraw = debounce((q, st) => draw(q, st), 300);
+  el.querySelector('#p-search').addEventListener('input', (e) => debouncedDraw(e.target.value, el.querySelector('#p-filter').value));
   el.querySelector('#p-filter').addEventListener('change', (e) => draw(el.querySelector('#p-search').value, e.target.value));
   el.querySelector('#import-csv-btn')?.addEventListener('click', () => openCsvImportModal(ctx.refresh));
   el.querySelector('#add-part-btn')?.addEventListener('click', () => {

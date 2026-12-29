@@ -44,7 +44,7 @@ export function registerParticipantRoutes(router) {
     if (status === 'in') sql += ` AND p.movement_state = 'IN'`;
     if (status === 'out') sql += ` AND p.movement_state = 'OUT'`;
 
-    const limit = Math.min(500, Math.max(1, Number(req.query?.limit) || 200));
+    const limit = Math.min(200, Math.max(1, Number(req.query?.limit) || 100));
     const offset = Math.max(0, Number(req.query?.offset) || 0);
     const totalSql = `
       SELECT COUNT(*) AS c

@@ -23,6 +23,8 @@ if (dbDriver === 'postgres') {
     max: Math.max(2, Math.min(20, CONFIG.pgPoolMax || 10)),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    statement_timeout: 10_000,
+    query_timeout: 12_000,
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });
 } else {

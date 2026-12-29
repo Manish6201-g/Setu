@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 import { HttpError } from './security.mjs';
 
 export class Router {
@@ -60,7 +61,10 @@ export class Router {
       }
     }
     if (bucket.count > limit) {
-      throw new HttpError(429, 'Too many requests. Please slow down.');
+      const retryAfterSec = Math.max(1, Math.ceil((bucket.start + windowMs - now) / 1000));
+      const err = new HttpError(429, `Too many requests. Please retry in ${retryAfterSec}s.`);
+      err.retryAfterSec = retryAfterSec;
+      throw err;
     }
   }
 }
@@ -90,13 +94,25 @@ export async function readJsonBody(req, maxBytes = 1024 * 1024) {
   });
 }
 
-export function sendJson(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
+export function sendJson(res, status, data, req = null) {
+  const raw = Buffer.from(JSON.stringify(data), 'utf8');
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-  });
+    Vary: 'Accept-Encoding',
+  };
+  const acceptEnc = String(req?.headers?.['accept-encoding'] || '');
+  let body = raw;
+  if (raw.length >= 1024 && /\bbr\b/i.test(acceptEnc)) {
+    body = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+    headers['Content-Encoding'] = 'br';
+  } else if (raw.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
+    body = zlib.gzipSync(raw, { level: 6 });
+    headers['Content-Encoding'] = 'gzip';
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status, headers);
   res.end(body);
 }
 

@@ -415,3 +415,42 @@ export function barChart(items) {
     })
     .join('')}</div>`;
 }
+
+/* ── Plan Upgrades: Debounce, Layout-Matched Skeletons & Empty States ──── */
+export function debounce(fn, wait = 300) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
+export function skeletonDashboard() {
+  return `
+    <div class="cb-skel-wrap" role="status" aria-label="Loading view">
+      <div class="cb-skel-kpis">
+        <div class="cb-skel cb-skel-tile"></div>
+        <div class="cb-skel cb-skel-tile"></div>
+        <div class="cb-skel cb-skel-tile"></div>
+        <div class="cb-skel cb-skel-tile"></div>
+      </div>
+      <div class="cb-skel cb-skel-card">
+        <div class="cb-skel-line" style="width:32%"></div>
+        <div class="cb-skel-line" style="width:94%"></div>
+        <div class="cb-skel-line" style="width:88%"></div>
+        <div class="cb-skel-line" style="width:76%"></div>
+        <div class="cb-skel-line" style="width:82%"></div>
+      </div>
+    </div>
+  `;
+}
+
+export function emptyState({ title = 'No records yet', message = '', actionLabel = '', actionId = '' } = {}) {
+  return `
+    <div class="empty-state">
+      <strong>${esc(title)}</strong>
+      ${message ? `<p style="font-size:13px;color:var(--cb-muted);max-width:46ch">${esc(message)}</p>` : ''}
+      ${actionLabel && actionId ? `<button type="button" class="btn btn-primary btn-sm" id="${esc(actionId)}">${esc(actionLabel)}</button>` : ''}
+    </div>
+  `;
+}

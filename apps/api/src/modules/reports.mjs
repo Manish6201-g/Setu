@@ -15,8 +15,12 @@ export function registerReportRoutes(router) {
       sql += ' AND action LIKE ?';
       params.push(`%${action}%`);
     }
-    sql += ' ORDER BY recorded_at DESC LIMIT 200';
-    return { logs: await db.prepare(sql).all(...params) };
+    const limit = Math.min(200, Math.max(1, Number(req.query?.limit) || 100));
+    const offset = Math.max(0, Number(req.query?.offset) || 0);
+    const total = (await db.prepare(sql.replace('SELECT *', 'SELECT COUNT(*) AS c')).get(...params)).c;
+    sql += ' ORDER BY recorded_at DESC LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+    return { logs: await db.prepare(sql).all(...params), pagination: { total, limit, offset } };
   });
 
   // CSV Exports (formula-injection safe!)
