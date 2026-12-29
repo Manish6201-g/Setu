@@ -516,8 +516,13 @@ export async function initSchema() {
   `);
 }
 
+let cachedActiveEvent = { id: null, exp: 0 };
+
 export async function getActiveEventId() {
+  const now = Date.now();
+  if (cachedActiveEvent.id && cachedActiveEvent.exp > now) return cachedActiveEvent.id;
   const row = await db.prepare(`SELECT id FROM events WHERE status = 'active' ORDER BY created_at DESC LIMIT 1`).get();
+  if (row?.id) cachedActiveEvent = { id: row.id, exp: now + 60_000 };
   return row?.id || null;
 }
 

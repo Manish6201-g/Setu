@@ -8,13 +8,18 @@ import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
 import { requirePermission } from '../rbac.mjs';
 
 export function registerOverviewRoutes(router) {
-  // Public event info for landing page (non-sensitive, 30s in-memory cached for spike protection!)
+  // Public event info for landing page (non-sensitive, 60s in-memory cached BEFORE any DB lookup!)
   router.get('/api/v1/public/event', async (req) => {
+    const requested = String(req.headers?.['x-event-id'] || req.query?.eventId || '').trim();
+    const fastKey = `public:${requested || 'active'}`;
+    const fastHit = cacheGet(fastKey);
+    if (fastHit) return fastHit;
+
     const eventId = await getEventIdFromReq(req);
     if (!eventId) return { event: null, schedule: [], stats: {} };
     const cacheKey = `public:${eventId}`;
     const cached = cacheGet(cacheKey);
-    if (cached) return cached;
+    if (cached) return cacheSet(fastKey, cached, 60_000);
 
     const event = await db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId);
     const schedule = await db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId);
@@ -28,7 +33,7 @@ export function registerOverviewRoutes(router) {
       theme: settingsMap.ui_theme === 'dark' ? 'dark' : 'light',
       palette: ['studio', 'gold', 'mono', 'pastel', 'ocean', 'sage'].includes(settingsMap.ui_palette) ? settingsMap.ui_palette : 'studio',
     };
-    return cacheSet(cacheKey, {
+    const payload = {
       event,
       schedule,
       announcements,
@@ -36,7 +41,9 @@ export function registerOverviewRoutes(router) {
       winnerStructure: WINNER_STRUCTURE,
       appearance,
       stats: { teamsCount, labsCount, seatsTotal },
-    }, 60_000);
+    };
+    cacheSet(cacheKey, payload, 60_000);
+    return cacheSet(fastKey, payload, 60_000);
   });
 
   // Update global public + portal theme/palette (Admin only, stored in event_settings)
