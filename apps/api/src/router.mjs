@@ -94,6 +94,26 @@ export async function readJsonBody(req, maxBytes = 1024 * 1024) {
   });
 }
 
+const jsonCompressCache = new Map();
+const MAX_JSON_CACHE = 100;
+
+function getCompressedJson(raw, enc) {
+  const canCache = raw.length >= 1024 && raw.length <= 65_536;
+  const key = canCache ? `${enc}:${raw.toString('utf8')}` : null;
+  if (key && jsonCompressCache.has(key)) return jsonCompressCache.get(key);
+  const body =
+    enc === 'br'
+      ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 } })
+      : zlib.gzipSync(raw, { level: 5 });
+  if (key) {
+    if (jsonCompressCache.size >= MAX_JSON_CACHE) {
+      jsonCompressCache.delete(jsonCompressCache.keys().next().value);
+    }
+    jsonCompressCache.set(key, body);
+  }
+  return body;
+}
+
 export function sendJson(res, status, data, req = null) {
   const raw = Buffer.from(JSON.stringify(data), 'utf8');
   const headers = {
@@ -105,10 +125,10 @@ export function sendJson(res, status, data, req = null) {
   const acceptEnc = String(req?.headers?.['accept-encoding'] || '');
   let body = raw;
   if (raw.length >= 1024 && /\bbr\b/i.test(acceptEnc)) {
-    body = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+    body = getCompressedJson(raw, 'br');
     headers['Content-Encoding'] = 'br';
   } else if (raw.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
-    body = zlib.gzipSync(raw, { level: 6 });
+    body = getCompressedJson(raw, 'gzip');
     headers['Content-Encoding'] = 'gzip';
   }
   headers['Content-Length'] = body.length;

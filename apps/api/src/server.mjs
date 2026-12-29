@@ -158,6 +158,22 @@ function applySecurityHeaders(req, res) {
 }
 
 const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg']);
+const staticCache = new Map();
+
+function getCachedStatic(filePath) {
+  const stat = fs.statSync(filePath);
+  const hit = staticCache.get(filePath);
+  if (hit && hit.mtimeMs === stat.mtimeMs && CONFIG.nodeEnv === 'production') return hit;
+  const raw = fs.readFileSync(filePath);
+  const entry = {
+    mtimeMs: stat.mtimeMs,
+    raw,
+    br: raw.length >= 1024 ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : raw,
+    gz: raw.length >= 1024 ? zlib.gzipSync(raw, { level: 6 }) : raw,
+  };
+  if (CONFIG.nodeEnv === 'production') staticCache.set(filePath, entry);
+  return entry;
+}
 
 function serveStatic(req, res, pathname) {
   const clean = pathname === '/' ? '/index.html' : pathname;
@@ -184,15 +200,15 @@ function serveStatic(req, res, pathname) {
     'Cache-Control': isHtml || CONFIG.nodeEnv !== 'production' ? 'no-cache' : 'public, max-age=300, must-revalidate',
   };
   if (COMPRESSIBLE_EXTS.has(ext)) {
-    const raw = fs.readFileSync(filePath);
+    const entry = getCachedStatic(filePath);
     const acceptEnc = String(req.headers['accept-encoding'] || '');
     headers.Vary = 'Accept-Encoding';
-    let body = raw;
-    if (raw.length >= 1024 && /\bbr\b/i.test(acceptEnc)) {
-      body = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+    let body = entry.raw;
+    if (entry.raw.length >= 1024 && /\bbr\b/i.test(acceptEnc)) {
+      body = entry.br;
       headers['Content-Encoding'] = 'br';
-    } else if (raw.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
-      body = zlib.gzipSync(raw, { level: 6 });
+    } else if (entry.raw.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
+      body = entry.gz;
       headers['Content-Encoding'] = 'gzip';
     }
     headers['Content-Length'] = body.length;
