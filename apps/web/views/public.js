@@ -247,6 +247,81 @@ function initHalftoneCanvas(canvas, reduced) {
   };
 }
 
+/* Continuous rAF-driven 3D perspective marquee wall (exact Bi math: 3 lanes/side, wall 20deg, perspective 350px!) */
+function initMarquee3D(stage, { reduced, baseSpeed = 52, scrollDrivenRef }) {
+  if (!stage) return { update: () => {}, destroy: () => {} };
+  const lanes = Array.from(stage.querySelectorAll('[data-m3d-lane]')).map((el, idx) => ({
+    el,
+    track: el.querySelector('[data-m3d-track]'),
+    dir: idx % 2 === 0 ? -1 : 1,
+    speed: baseSpeed * (0.78 + (idx % 3) * 0.22),
+    offset: idx * 95,
+    halfH: 1,
+  }));
+
+  const measure = () => {
+    lanes.forEach((l) => {
+      if (!l.track) return;
+      l.halfH = Math.max(1, l.track.scrollHeight / 2);
+      l.offset = ((l.offset % l.halfH) + l.halfH) % l.halfH;
+    });
+  };
+  measure();
+  requestAnimationFrame(measure);
+  window.addEventListener('resize', measure, { passive: true });
+
+  let lastTs = performance.now();
+  let raf = 0;
+  let active = true;
+  let inView = false;
+
+  const tick = (now) => {
+    raf = 0;
+    if (!active) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    const extraVel = scrollDrivenRef ? scrollDrivenRef.vel : 0;
+
+    if (inView && !reduced) {
+      lanes.forEach((l) => {
+        if (!l.track) return;
+        const step = (l.dir * l.speed * dt) + (l.dir * extraVel * 0.42);
+        l.offset = (l.offset + step) % l.halfH;
+        if (l.offset > 0) l.offset -= l.halfH;
+        l.track.style.transform = `translate3d(0, ${l.offset.toFixed(1)}px, 0)`;
+      });
+    }
+    if (inView && !reduced) raf = requestAnimationFrame(tick);
+  };
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      inView = entries[0]?.isIntersecting ?? false;
+      if (inView && !raf && active && !reduced) {
+        lastTs = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    },
+    { threshold: 0.01 }
+  );
+  io.observe(stage);
+
+  return {
+    wake() {
+      if (!reduced && active && !raf && inView) {
+        lastTs = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    },
+    destroy() {
+      active = false;
+      if (raf) cancelAnimationFrame(raf);
+      io.disconnect();
+      window.removeEventListener('resize', measure);
+    },
+  };
+}
+
 function mountLandingInteractions(root, { onOpenLogin }) {
   teardownLanding();
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -260,6 +335,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const heroCopy = root.querySelector('[data-fd-hero]');
   const heroBioStage = root.querySelector('[data-fd-bio-stage]');
   const heroBioHl = heroBioStage?.querySelector('[data-hl-draw]');
+  const heroMarquee = root.querySelector('[data-hero-marquee]');
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
   const tracksSection = root.querySelector('#tracks');
@@ -271,7 +347,11 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const gooBlur = root.querySelector('#fd-goo-blur');
   const revealSpacer = root.querySelector('[data-reveal-spacer]');
   const darkCurtain = root.querySelector('[data-fd-curtain]');
-  const ribLanes = Array.from(root.querySelectorAll('[data-rib-lane]'));
+  const curtainMarquee = root.querySelector('[data-curtain-marquee]');
+  const scrollState = { vel: 0 };
+  const heroM3d = initMarquee3D(heroMarquee, { reduced, baseSpeed: 44, scrollDrivenRef: scrollState });
+  const curtainM3d = initMarquee3D(curtainMarquee, { reduced, baseSpeed: 64, scrollDrivenRef: scrollState });
+  cleanups.push(() => { heroM3d.destroy(); curtainM3d.destroy(); });
   const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
@@ -447,37 +527,50 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     if (Math.abs(targetY - smoothY) < 0.35) smoothY = targetY;
     const velocity = smoothY - prevSmoothY;
     prevSmoothY = smoothY;
+    scrollState.vel = velocity;
 
     // 0. Fallback top scroll progress bar (native CSS animation-timeline: scroll() handles modern browsers)
     if (scrollProgBar && !supportsNativeScrollProg) {
       scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / Math.max(1, maxScroll))).toFixed(4)})`;
     }
 
-    // A. Two-Stage Pinned Hero Crossfade + Drifting Floating Hero Ribbons (exact .intro.is-pinned!)
+    // A. Two-Stage Pinned Hero Crossfade + LIVE 3D Perspective Marquee Corridor (exact .intro.is-pinned!)
     if (!reduced && heroPinned && heroCopy && heroBioStage) {
       const hr = heroPinned.getBoundingClientRect();
       const span = Math.max(1, hr.height - vh);
       const hp = Math.min(1, Math.max(0, -hr.top / span));
-      // Stage 1: Hero lifts, shrinks gently, blurs & fades out (0 -> 0.45)
-      const outP = Math.min(1, Math.max(0, hp / 0.45));
+      // Stage 1: Hero slides straight upward cleanly like a film reel (exact reference hero-copy offset!)
+      const outP = Math.min(1, Math.max(0, hp / 0.44));
       const outEase = srEaseOutQuart(outP);
-      heroCopy.style.transform = `translate3d(0, ${(-outEase * 112).toFixed(1)}px, 0) scale(${(1 - outEase * 0.09).toFixed(3)})`;
-      heroCopy.style.opacity = String((1 - outEase).toFixed(3));
-      heroCopy.style.filter = outEase > 0.04 ? `blur(${(outEase * 12).toFixed(1)}px)` : 'none';
+      heroCopy.style.transform = `translate3d(0, ${(-outEase * vh * 0.52).toFixed(1)}px, 0) scale(${(1 - outEase * 0.05).toFixed(3)})`;
+      heroCopy.style.opacity = String((1 - outEase * 1.15).toFixed(3));
+      heroCopy.style.filter = outEase > 0.08 ? `blur(${(outEase * 10).toFixed(1)}px)` : 'none';
       const hideHero = outEase > 0.72;
       heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
       heroCopy.toggleAttribute('inert', hideHero);
 
-      // Stage 2: Centered bio statement rises & sharpens into the exact same pinned viewport (0.30 -> 0.72)
-      const inP = Math.min(1, Math.max(0, (hp - 0.30) / 0.42));
+      // 3D Hero Marquee Corridor: pure clean white at y=0, sweeps IN as you scroll (0.04->0.34), OUT at 0.78->1.0!
+      if (heroMarquee) {
+        const enterP = Math.min(1, Math.max(0, (hp - 0.03) / 0.30));
+        const exitP = Math.min(1, Math.max(0, (hp - 0.74) / 0.24));
+        const mOp = srEaseOutQuart(enterP) * (1 - exitP);
+        const mDolly = (1 - srEaseOutQuart(enterP)) * 160 + exitP * 90;
+        heroMarquee.style.setProperty('--m3d-op', String((mOp * 0.92).toFixed(3)));
+        heroMarquee.style.setProperty('--m3d-dolly', `${mDolly.toFixed(1)}px`);
+        heroMarquee.style.setProperty('--m3d-spread', `${((1 - srEaseOutQuart(enterP)) * 9).toFixed(2)}vw`);
+        if (mOp > 0.02) heroM3d.wake();
+      }
+
+      // Stage 2: Centered bio statement rises & sharpens right inside the 3D corridor (0.28 -> 0.70)
+      const inP = Math.min(1, Math.max(0, (hp - 0.28) / 0.42));
       const inEase = srEaseOutQuart(inP);
-      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 60).toFixed(1)}px, 0) scale(${(0.94 + inEase * 0.06).toFixed(3)})`;
+      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 56).toFixed(1)}px, 0) scale(${(0.95 + inEase * 0.05).toFixed(3)})`;
       heroBioStage.style.opacity = String(inEase.toFixed(3));
-      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 11).toFixed(1)}px)` : 'none';
+      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 10).toFixed(1)}px)` : 'none';
       const showBio = inP > 0.35;
       heroBioStage.style.pointerEvents = showBio ? 'auto' : 'none';
       heroBioStage.toggleAttribute('inert', !showBio);
-      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.46);
+      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.44);
     } else if (reduced && heroBioHl) {
       heroBioHl.classList.add('is-on');
     }
@@ -526,24 +619,19 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       }
     }
 
-    // D. Reveal Curtain entrance (fixed dark 3D mirrored 6-lane ribbon wall — exact Bi config!)
+    // D. Reveal Curtain entrance (live 6-lane 3D perspective tunnel — exact Bi math!)
     if (revealSpacer && darkCurtain) {
       const sr = revealSpacer.getBoundingClientRect();
       const exposed = Math.min(1, Math.max(0, (vh - sr.top) / Math.max(1, sr.height)));
       darkCurtain.classList.toggle('is-revealed', exposed > 0.015);
-      if (!reduced) {
+      if (!reduced && curtainMarquee) {
         const eased = srEaseOutQuart(exposed);
-        // Dolly matches floo.design Bi: 0.4 * perspective(350) * (1 - sr(progress)) = 140px -> 0px
+        // Exact Bi dolly: 0.4 * perspective(350) * (1 - sr(progress)) = 140px -> 0px
         const dolly = (1 - eased) * 140;
-        darkCurtain.style.setProperty('--curtain-dolly', `${dolly.toFixed(1)}px`);
-        darkCurtain.style.setProperty('--curtain-op', String(Math.min(1, 0.28 + eased * 0.72).toFixed(3)));
-        darkCurtain.style.setProperty('--curtain-scale', String((0.92 + eased * 0.08).toFixed(3)));
-        // Direct scroll-linked counter-shift across all 6 lanes
-        ribLanes.forEach((lane, idx) => {
-          const dir = idx % 2 === 0 ? -1 : 1;
-          const shift = dir * (1 - eased) * 140;
-          lane.style.setProperty('--lane-sy', `${shift.toFixed(1)}px`);
-        });
+        curtainMarquee.style.setProperty('--m3d-dolly', `${dolly.toFixed(1)}px`);
+        curtainMarquee.style.setProperty('--m3d-op', String(Math.min(1, 0.25 + eased * 0.75).toFixed(3)));
+        curtainMarquee.style.setProperty('--m3d-spread', `${((1 - eased) * 5).toFixed(2)}vw`);
+        if (exposed > 0.015) curtainM3d.wake();
       }
       if (bottomDock) bottomDock.classList.remove('is-dimmed');
     }
@@ -819,21 +907,52 @@ export function renderPublicLanding(container, { onOpenLogin }) {
   const teamsCount = data.stats?.teamsCount ?? 0;
   const labsCount = data.stats?.labsCount ?? 6;
 
-  // Build spatial 3D gallery cards + dark outline ghost frames (exact floo.design step_6_shot_1.png!)
-  const curtainTiles = [
-    { pos: 't1', kind: 'card', k: 'SHASTRA 2027', v: 'Mind Over Weapon', img: true },
-    { pos: 't2', kind: 'card', k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
-    { pos: 't3', kind: 'card', k: 'RUBRIC', v: '6 × 10 = 60 Marks' },
-    { pos: 't4', kind: 'card', k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
-    { pos: 'm1', kind: 'ghost' },
-    { pos: 'm2', kind: 'ghost' },
-    { pos: 'm3', kind: 'ghost' },
-    { pos: 'm4', kind: 'ghost' },
-    { pos: 'b1', kind: 'card', k: 'AWARDS', v: '6 Track Winners + Top 3' },
-    { pos: 'b2', kind: 'card', k: 'TRACK 03', v: tracks[2]?.name || 'Smart Cities & IoT' },
-    { pos: 'b3', kind: 'card', k: 'TRACK 04', v: tracks[3]?.name || 'Healthcare & MedTech' },
-    { pos: 'b4', kind: 'card', k: 'BUILD', v: '24 Continuous Hours' },
+  // Shared SHASTRA 3D marquee deck (lit cards + empty ghost wireframe frames for exact floo.design depth!)
+  const deck = [
+    { kind: 'logo' },
+    { kind: 'lit', k: 'TRACK 01', v: tracks[0]?.name || 'AI & Emerging Tech' },
+    { kind: 'ghost' },
+    { kind: 'lit', k: 'RUBRIC', v: '6 × 10 = 60 Marks' },
+    { kind: 'lit', k: 'TRACK 02', v: tracks[1]?.name || 'Cybersecurity & Web3' },
+    { kind: 'ghost' },
+    { kind: 'lit', k: 'AWARDS', v: '6 Track Winners + Top 3' },
+    { kind: 'lit', k: 'TRACK 03', v: tracks[2]?.name || 'Smart Cities & IoT' },
+    { kind: 'ghost' },
+    { kind: 'lit', k: 'TRACK 04', v: tracks[3]?.name || 'Healthcare & MedTech' },
+    { kind: 'lit', k: 'BUILD', v: '24 Continuous Hours' },
+    { kind: 'ghost' },
+    { kind: 'lit', k: 'TRACK 05', v: tracks[4]?.name || 'FinTech & EdTech' },
+    { kind: 'lit', k: 'TRACK 06', v: tracks[5]?.name || 'Open Innovation' },
   ];
+
+  const renderM3dLane = (indices, theme = 'dark') => {
+    const cards = indices
+      .map((i) => {
+        const c = deck[i % deck.length];
+        if (c.kind === 'ghost') return `<div class="fd-m3d-card is-ghost is-${theme}"></div>`;
+        if (c.kind === 'logo') {
+          return `<div class="fd-m3d-card is-logo"><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
+        }
+        return `<div class="fd-m3d-card is-lit is-${theme}"><span>${esc(c.k)}</span><strong>${esc(c.v)}</strong></div>`;
+      })
+      .join('');
+    return `<div class="fd-m3d-lane" data-m3d-lane><div class="fd-m3d-track" data-m3d-track><div class="fd-m3d-chunk">${cards}</div><div class="fd-m3d-chunk" aria-hidden="true">${cards}</div></div></div>`;
+  };
+
+  const renderM3dWall = (attr, theme) => `
+    <div class="fd-m3d-stage is-${theme}" ${attr} aria-hidden="true">
+      <div class="fd-m3d-wall is-left">
+        ${renderM3dLane([0, 1, 2, 3, 4], theme)}
+        ${renderM3dLane([5, 6, 7, 8, 9], theme)}
+        ${renderM3dLane([10, 11, 12, 13, 2], theme)}
+      </div>
+      <div class="fd-m3d-wall is-right">
+        ${renderM3dLane([3, 8, 1, 11, 6], theme)}
+        ${renderM3dLane([12, 2, 9, 4, 0], theme)}
+        ${renderM3dLane([7, 13, 5, 10, 2], theme)}
+      </div>
+    </div>
+  `;
 
   container.innerHTML = `
     <div class="fd-landing hl-armed" id="top">
@@ -854,9 +973,10 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. ULTRA-CLEAN TWO-STAGE SCROLL-PINNED HERO (exact floo.design step_2_media_0.png!) -->
+          <!-- 1. ULTRA-CLEAN TWO-STAGE SCROLL-PINNED HERO + LIVE 3D MARQUEE CORRIDOR -->
           <section class="fd-hero-pinned" data-hero-pinned>
             <div class="fd-hero-sticky">
+              ${renderM3dWall('data-hero-marquee', 'light')}
               <div class="fd-hero-inner" data-fd-hero>
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                   <img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" decoding="async" alt="" />
@@ -1149,19 +1269,9 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- TRANSPARENT SPACER: scrolling past .fd-sheet uncovers the FIXED dark 3D wall underneath! -->
       <div class="fd-reveal-spacer" data-reveal-spacer aria-hidden="true"></div>
 
-      <!-- 9. EXACT DARK 3D GALLERY REVEAL (curved lit cards + empty thin-outlined ghost frames — step_6_shot_1.png!) -->
+      <!-- 9. LIVE 6-LANE 3D PERSPECTIVE DARK CURTAIN (exact Bi config + ghost frames!) -->
       <section class="fd-dark-curtain" data-fd-curtain aria-label="Open Command Portal">
-        <div class="fd-space-stage" aria-hidden="true">
-          ${curtainTiles.map((tile) => {
-            if (tile.kind === 'ghost') {
-              return `<div class="fd-space-tile is-ghost is-${tile.pos}" data-rib-lane></div>`;
-            }
-            if (tile.img) {
-              return `<div class="fd-space-tile is-logo is-${tile.pos}" data-rib-lane><img src="/assets/shastra-logo.jpg?v=2" width="1344" height="756" loading="lazy" decoding="async" alt="" /></div>`;
-            }
-            return `<div class="fd-space-tile is-lit is-${tile.pos}" data-rib-lane><span>${esc(tile.k)}</span><strong>${esc(tile.v)}</strong></div>`;
-          }).join('')}
-        </div>
+        ${renderM3dWall('data-curtain-marquee', 'dark')}
         <div class="fd-curtain-vignette" aria-hidden="true"></div>
 
         <div class="fd-curtain-center">
