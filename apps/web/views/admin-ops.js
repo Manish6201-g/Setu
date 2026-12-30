@@ -1,8 +1,8 @@
-import { api, exportUrl } from '../api.js?v=5';
+import { api, exportUrl } from '../api.js?v=6';
 import { esc, fmtIst, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, statusBadge, openModal, closeModal, toast } from '../components.js';
-import { setRbacFocusUser } from './admin-rbac.js?v=3';
+import { setRbacFocusUser } from './admin-rbac.js?v=4';
 
 export async function renderAdminOpsSection(el, section, user, ctx) {
   if (section === 'volunteers') return renderVolunteers(el, ctx);

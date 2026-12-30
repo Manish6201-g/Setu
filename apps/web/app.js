@@ -1,12 +1,12 @@
-import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=5';
+import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=6';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=40';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=18';
-import { renderCoordinatorPortal } from './views/coordinator.js?v=7';
-import { renderJudgePortal } from './views/judge.js?v=5';
-import { renderParticipantPortal } from './views/participant.js?v=6';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=41';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=19';
+import { renderCoordinatorPortal } from './views/coordinator.js?v=8';
+import { renderJudgePortal } from './views/judge.js?v=6';
+import { renderParticipantPortal } from './views/participant.js?v=7';
 
 const appEl = document.getElementById('app');
 
@@ -30,25 +30,38 @@ const state = {
   refreshFn: null,
 };
 
+let appearancePersistTimer = null;
+let lastPersistedAppearance = null;
+
 function persistAppearanceGlobal() {
   if (!state.user || !ADMIN_ROLES.has(state.user.role)) return;
-  api('/api/v1/event/appearance', {
-    method: 'PUT',
-    body: { theme: state.theme, palette: state.palette },
-  })
-    .then((res) => {
-      try {
-        const raw = localStorage.getItem('sc_public_cache_v1');
-        if (raw && res?.appearance) {
-          const parsed = JSON.parse(raw);
-          parsed.appearance = res.appearance;
-          localStorage.setItem('sc_public_cache_v1', JSON.stringify(parsed));
-        }
-      } catch {}
+  const sig = `${state.theme}:${state.palette}`;
+  if (sig === lastPersistedAppearance) return;
+  clearTimeout(appearancePersistTimer);
+  appearancePersistTimer = setTimeout(() => {
+    const nextSig = `${state.theme}:${state.palette}`;
+    if (nextSig === lastPersistedAppearance) return;
+    lastPersistedAppearance = nextSig;
+    api('/api/v1/event/appearance', {
+      method: 'PUT',
+      body: { theme: state.theme, palette: state.palette },
+      skipInvalidate: true,
     })
-    .catch(() => {
-      // Keep local theme applied even if network blips
-    });
+      .then((res) => {
+        try {
+          const raw = localStorage.getItem('sc_public_cache_v1');
+          if (raw && res?.appearance) {
+            const parsed = JSON.parse(raw);
+            parsed.appearance = res.appearance;
+            localStorage.setItem('sc_public_cache_v1', JSON.stringify(parsed));
+          }
+        } catch {}
+      })
+      .catch(() => {
+        // Allow retry if network blipped
+        if (lastPersistedAppearance === nextSig) lastPersistedAppearance = null;
+      });
+  }, 600);
 }
 
 function applyTheme() {
@@ -383,13 +396,17 @@ async function renderApp() {
   appEl.querySelector('#pop-close-btn')?.addEventListener('click', closeMenus);
 
   appEl.querySelectorAll('[data-set-theme]').forEach((b) => b.addEventListener('click', () => {
-    state.theme = b.dataset.setTheme;
+    const next = b.dataset.setTheme;
+    if (next === state.theme) return;
+    state.theme = next;
     applyTheme();
     persistAppearanceGlobal();
     renderApp();
   }));
   appEl.querySelectorAll('[data-set-pal]').forEach((b) => b.addEventListener('click', () => {
-    state.palette = b.dataset.setPal;
+    const next = b.dataset.setPal;
+    if (next === state.palette) return;
+    state.palette = next;
     applyTheme();
     persistAppearanceGlobal();
     renderApp();

@@ -47,7 +47,7 @@ function isCacheableGet(path, method) {
   return true;
 }
 
-export async function api(path, { method = 'GET', body, headers = {}, fresh = false, ttlMs = DEFAULT_GET_TTL_MS } = {}) {
+export async function api(path, { method = 'GET', body, headers = {}, fresh = false, ttlMs = DEFAULT_GET_TTL_MS, skipInvalidate = false } = {}) {
   const upperMethod = String(method || 'GET').toUpperCase();
   const canCache = isCacheableGet(path, upperMethod);
   const key = canCache ? cacheKeyFor(path) : null;
@@ -86,7 +86,7 @@ export async function api(path, { method = 'GET', body, headers = {}, fresh = fa
     }
     if (canCache) {
       cacheStore.entries.set(key, { data, expiresAt: Date.now() + ttlMs });
-    } else if (upperMethod !== 'GET') {
+    } else if (upperMethod !== 'GET' && !skipInvalidate) {
       // Any successful mutation invalidates cached GET views so switching tabs stays accurate
       clearApiCache();
     }

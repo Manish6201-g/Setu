@@ -88,16 +88,26 @@ export function registerOverviewRoutes(router) {
       throw new HttpError(400, 'Invalid palette');
     }
 
+    const existingRows = await db.prepare(`SELECT id, key, value FROM event_settings WHERE event_id = ? AND key IN ('ui_theme', 'ui_palette')`).all(eventId);
+    const byKey = new Map(existingRows.map((r) => [r.key, r]));
+    const prevTheme = byKey.get('ui_theme')?.value || null;
+    const prevPalette = byKey.get('ui_palette')?.value || null;
+    if (prevTheme === theme && prevPalette === paletteRaw) {
+      return { appearance: { theme, palette: paletteRaw }, unchanged: true };
+    }
+
     const upsert = async (key, value) => {
-      const existing = await db.prepare('SELECT id FROM event_settings WHERE event_id = ? AND key = ?').get(eventId, key);
+      const existing = byKey.get(key);
       if (existing) {
         await db.prepare('UPDATE event_settings SET value = ? WHERE id = ?').run(value, existing.id);
       } else {
         await db.prepare('INSERT INTO event_settings (id, event_id, key, value) VALUES (?, ?, ?, ?)').run(newId(), eventId, key, value);
       }
     };
-    await upsert('ui_theme', theme);
-    await upsert('ui_palette', paletteRaw);
+    await Promise.all([
+      prevTheme !== theme ? upsert('ui_theme', theme) : Promise.resolve(),
+      prevPalette !== paletteRaw ? upsert('ui_palette', paletteRaw) : Promise.resolve(),
+    ]);
     cacheInvalidatePrefix('public:');
     publicStale.clear();
 
@@ -107,7 +117,8 @@ export function registerOverviewRoutes(router) {
       action: 'event.appearance_updated',
       entityType: 'event_settings',
       entityId: eventId,
-      newValues: { theme, palette: paletteRaw },
+      before: { theme: prevTheme, palette: prevPalette },
+      after: { theme, palette: paletteRaw },
     });
     return { appearance: { theme, palette: paletteRaw } };
   });

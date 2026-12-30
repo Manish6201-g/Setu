@@ -1,4 +1,4 @@
-import { api } from '../api.js?v=5';
+import { api } from '../api.js?v=6';
 import { esc, fmtIst } from '../state.js';
 import { icon } from '../icons.js';
 import { kpiCard, badge, statusBadge, openModal, closeModal, confirmAction, toast } from '../components.js';
