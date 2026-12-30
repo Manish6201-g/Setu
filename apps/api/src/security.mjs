@@ -100,6 +100,10 @@ export function invalidateUserSessions(userId) {
   cacheInvalidateMatching((key, value) => key.startsWith('session:') && value?.id === userId);
 }
 
+export function invalidateAllSessions() {
+  cacheInvalidateMatching((key) => key.startsWith('session:'));
+}
+
 export function parseCookies(cookieHeader) {
   const out = {};
   if (!cookieHeader) return out;

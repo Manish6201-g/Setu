@@ -1,8 +1,9 @@
 import { db, getEventIdFromReq } from './db.mjs';
-import { HttpError, newId, requireAuth } from './security.mjs';
+import { HttpError, newId, requireAuth, invalidateUserSessions, invalidateAllSessions } from './security.mjs';
 import { asString } from './validation.mjs';
 import { logAudit } from './audit.mjs';
 import { cacheGet, cacheSet, cacheInvalidatePrefix } from './cache.mjs';
+import { emitRealtime } from './realtime.mjs';
 
 export const RBAC_ROLES = [
   { code: 'super_admin', label: 'Super Admin', desc: 'Full executive system access (locked)', locked: true },
@@ -213,6 +214,16 @@ export async function requirePermission(req, permKey) {
   return user;
 }
 
+export async function requireAnyPermission(req, permKeys) {
+  const user = requireAuth(req);
+  if (user.role === 'super_admin') return user;
+  const eventId = await getEventIdFromReq(req);
+  const granted = await resolveUserPermissions(user, eventId);
+  const grantedSet = new Set(granted);
+  if (permKeys.some((k) => grantedSet.has(k))) return user;
+  throw new HttpError(403, `Permission denied: requires one of [${permKeys.join(', ')}]`);
+}
+
 export function registerRbacRoutes(router) {
   // Fetch full RBAC catalog, active role grants, and per-user overrides (Super Admin only)
   router.get('/api/v1/rbac', async (req) => {
@@ -261,6 +272,8 @@ export function registerRbacRoutes(router) {
     savedRoles[roleCode] = clean;
     await writeSettingJson(eventId, KEY_ROLE_PERMS, savedRoles);
     cacheInvalidatePrefix('rbac:');
+    invalidateAllSessions();
+    emitRealtime('rbac.updated', { role: roleCode }, { eventId, audience: 'all' });
 
     await logAudit({
       eventId,
@@ -302,6 +315,8 @@ export function registerRbacRoutes(router) {
     }
     await writeSettingJson(eventId, KEY_USER_OVERRIDES, savedUsers);
     cacheInvalidatePrefix('rbac:');
+    invalidateUserSessions(target.id);
+    emitRealtime('rbac.updated', { userId: target.id }, { eventId, userId: target.id });
 
     await logAudit({
       eventId,
@@ -337,6 +352,8 @@ export function registerRbacRoutes(router) {
       await writeSettingJson(eventId, KEY_USER_OVERRIDES, {});
     }
     cacheInvalidatePrefix('rbac:');
+    invalidateAllSessions();
+    emitRealtime('rbac.updated', { role: roleCode || 'all' }, { eventId, audience: 'all' });
 
     await logAudit({
       eventId,

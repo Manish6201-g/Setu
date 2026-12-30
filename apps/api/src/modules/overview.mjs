@@ -5,7 +5,7 @@ import { ADMIN_ROLES, OFFICIAL_TRACKS, WINNER_STRUCTURE, nowIsoUtc } from '../co
 import { logAudit } from '../audit.mjs';
 import { getConnectedCount } from '../realtime.mjs';
 import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
-import { requirePermission } from '../rbac.mjs';
+import { requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 export function registerOverviewRoutes(router) {
   // Singleflight in-flight maps + stale-while-revalidate snapshot prevent cache stampedes
@@ -125,7 +125,7 @@ export function registerOverviewRoutes(router) {
 
   // List all event editions (multi-edition reuse via event_id boundary)
   router.get('/api/v1/events', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requireAnyPermission(req, ['overview.view', 'settings.appearance']);
     const events = await db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
     return { events };
   });
@@ -193,7 +193,7 @@ export function registerOverviewRoutes(router) {
   // Command Centre live DB-backed overview metrics (Admin & Leadership)
   // Short 10s cache + singleflight + parallel Promise.all queries cuts cross-region latency sharply
   router.get('/api/v1/overview', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'overview.view');
     const eventId = await getEventIdFromReq(req);
     if (!eventId) throw new HttpError(404, 'No active event');
 

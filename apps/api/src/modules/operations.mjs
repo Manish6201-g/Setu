@@ -5,6 +5,7 @@ import { ADMIN_ROLES, OPS_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
 import { cacheInvalidatePrefix } from '../cache.mjs';
+import { hasPermission, requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 export function registerOperationsRoutes(router) {
   // Schedule
@@ -15,7 +16,7 @@ export function registerOperationsRoutes(router) {
   });
 
   router.post('/api/v1/schedule', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'schedule.manage');
     const eventId = await getEventIdFromReq(req);
     const title = asString(req.body?.title, 'Title', { required: true, max: 140 });
     const category = asString(req.body?.category, 'Category', { required: true, max: 60 });
@@ -36,9 +37,9 @@ export function registerOperationsRoutes(router) {
 
   // Volunteers (standalone — Departments & Tasks removed per scope change)
   router.get('/api/v1/volunteers', async (req) => {
-    const user = requireRoles(req, OPS_ROLES);
+    const user = await requireAnyPermission(req, ['volunteers.view', 'volunteers.manage']);
     const eventId = await getEventIdFromReq(req);
-    const canSeeEmergency = ADMIN_ROLES.has(user.role);
+    const canSeeEmergency = ADMIN_ROLES.has(user.role) || await hasPermission(user, 'volunteers.manage', eventId);
     const rows = await db.prepare('SELECT * FROM volunteers WHERE event_id = ? ORDER BY volunteer_code ASC').all(eventId);
     return {
       volunteers: rows.map((v) => ({
@@ -49,7 +50,7 @@ export function registerOperationsRoutes(router) {
   });
 
   router.post('/api/v1/volunteers', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'volunteers.manage');
     const eventId = await getEventIdFromReq(req);
     const teamGroup = asString(req.body?.teamGroup, 'Team / Group', { max: 80 }) || 'Operations';
     const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
@@ -70,7 +71,7 @@ export function registerOperationsRoutes(router) {
   });
 
   router.patch('/api/v1/volunteers/:id', async (req) => {
-    const actor = requireRoles(req, OPS_ROLES);
+    const actor = await requirePermission(req, 'volunteers.manage');
     const eventId = await getEventIdFromReq(req);
     const status = asEnum(req.body?.attendanceStatus, 'Attendance status', ['scheduled', 'present', 'absent', 'completed']);
     const existing = await db.prepare('SELECT id, attendance_status FROM volunteers WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
@@ -86,7 +87,7 @@ export function registerOperationsRoutes(router) {
     const user = requireAuth(req);
     const eventId = await getEventIdFromReq(req);
     let audienceFilter = `('all')`;
-    if (ADMIN_ROLES.has(user.role)) {
+    if (ADMIN_ROLES.has(user.role) || await hasPermission(user, 'announcements.manage', eventId)) {
       return { announcements: await db.prepare('SELECT * FROM announcements WHERE event_id = ? ORDER BY created_at DESC LIMIT 50').all(eventId) };
     }
     if (user.role === 'lab_coordinator' || user.role === 'checkin_coordinator') audienceFilter = `('all', 'coordinators')`;
@@ -98,7 +99,7 @@ export function registerOperationsRoutes(router) {
   });
 
   router.post('/api/v1/announcements', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'announcements.manage');
     const eventId = await getEventIdFromReq(req);
     const title = asString(req.body?.title, 'Title', { required: true, max: 140 });
     const message = asString(req.body?.message, 'Message', { required: true, max: 1000 });

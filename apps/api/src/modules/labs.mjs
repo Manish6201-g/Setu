@@ -5,11 +5,12 @@ import { ADMIN_ROLES, CHECKIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
 import { cacheInvalidatePrefix } from '../cache.mjs';
+import { requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 export function registerLabRoutes(router) {
   // List labs with derived live allocated seats, team count, IN/OUT participant counts
   router.get('/api/v1/labs', async (req) => {
-    requireRoles(req, CHECKIN_ROLES);
+    await requireAnyPermission(req, ['labs.view', 'labs.manage', 'labs.allocate', 'checkin.access', 'checkin.scan', 'coordinators.view', 'coordinators.assign', 'judges.view', 'judges.manage']);
     const eventId = await getEventIdFromReq(req);
     const labs = await db.prepare(`
       SELECT l.*,
@@ -38,7 +39,7 @@ export function registerLabRoutes(router) {
 
   // Create lab (Admin)
   router.post('/api/v1/labs', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'labs.manage');
     const eventId = await getEventIdFromReq(req);
     const code = asString(req.body?.code, 'Lab code', { required: true, max: 30 }).toUpperCase();
     const name = asString(req.body?.name, 'Lab name', { required: true, max: 120 });
@@ -64,7 +65,7 @@ export function registerLabRoutes(router) {
 
   // Update lab capacity / status (prevents shrinking below currently allocated seats!)
   router.patch('/api/v1/labs/:id', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'labs.manage');
     const eventId = await getEventIdFromReq(req);
     const lab = await db.prepare('SELECT * FROM labs WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!lab) throw new HttpError(404, 'Lab not found');
@@ -99,7 +100,7 @@ export function registerLabRoutes(router) {
 
   // Transactional TEAM-WISE lab allocation (enforces seat capacity & preserves reassignment history!)
   router.post('/api/v1/lab-allocations', async (req) => {
-    const actor = requireRoles(req, CHECKIN_ROLES);
+    const actor = await requirePermission(req, 'labs.allocate');
     const eventId = await getEventIdFromReq(req);
     const teamId = asString(req.body?.teamId, 'Team ID', { required: true });
     const labId = asString(req.body?.labId, 'Lab ID', { required: true });
@@ -197,7 +198,7 @@ export function registerLabRoutes(router) {
 
   // View allocation history (including released reallocations)
   router.get('/api/v1/lab-allocations/history', async (req) => {
-    requireRoles(req, CHECKIN_ROLES);
+    await requireAnyPermission(req, ['labs.view', 'labs.manage', 'labs.allocate']);
     const eventId = await getEventIdFromReq(req);
     const rows = await db.prepare(`
       SELECT la.*, t.team_code, t.name AS team_name, l.code AS lab_code, l.name AS lab_name

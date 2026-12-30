@@ -1,4 +1,4 @@
-import { api, exportUrl } from '../api.js?v=6';
+import { api, exportUrl } from '../api.js?v=7';
 import { esc, fmtIst, timeAgo, ADMIN_ROLES, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import {
@@ -22,8 +22,8 @@ import {
   corbelDonut,
   debounce,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=13';
-import { renderRbacMatrix } from './admin-rbac.js?v=5';
+import { renderAdminOpsSection } from './admin-ops.js?v=14';
+import { renderRbacMatrix } from './admin-rbac.js?v=6';
 
 export const ADMIN_NAV = [
   {
@@ -67,12 +67,14 @@ export const ADMIN_NAV = [
 
 export async function renderAdminSection(container, section, user, ctx) {
   const isAdmin = ADMIN_ROLES.has(user?.role);
+  const perms = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
+  const hasPerm = (p) => user?.role === 'super_admin' || perms.has(p);
   if (section === 'rbac') return renderRbacMatrix(container, user, ctx);
   if (section === 'overview') return renderOverview(container, ctx);
   if (section === 'checkin') return renderCheckin(container, ctx);
-  if (section === 'participants') return renderParticipants(container, ctx, isAdmin);
-  if (section === 'teams') return renderTeams(container, ctx, isAdmin);
-  if (section === 'labs') return renderLabs(container, ctx, isAdmin);
+  if (section === 'participants') return renderParticipants(container, ctx, isAdmin || hasPerm('participants.create') || hasPerm('participants.import'));
+  if (section === 'teams') return renderTeams(container, ctx, isAdmin || hasPerm('teams.manage'));
+  if (section === 'labs') return renderLabs(container, ctx, isAdmin || hasPerm('labs.manage'));
   if (section === 'coordinators') return renderCoordinators(container, ctx);
   if (section === 'movements') return renderMovements(container, ctx);
   if (section === 'judges') return renderJudges(container, ctx);

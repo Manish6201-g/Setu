@@ -3,6 +3,7 @@ import { requireRoles, newId, HttpError } from '../security.mjs';
 import { ADMIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { sendCsv } from '../router.mjs';
+import { requirePermission } from '../rbac.mjs';
 
 /**
  * RFC-4180 compliant CSV parser (zero-dependency).
@@ -257,7 +258,7 @@ export async function analyzeCsvImport(csvText, eventId) {
 export function registerCsvImportRoutes(router) {
   // Download sample CSV template for external registration exports
   router.get('/api/v1/participants/import/template', async (req, res) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'participants.import');
     const csv = [
       'external_registration_id,full_name,email,phone,college,branch,year_of_study,team_name,track,is_leader',
       'EXT-2027-001,Aanya Sharma,aanya.sharma@example.edu,+91 98765 43210,CGC University Mohali,CSE,3rd Year,Vector Minds,AI & Intelligent Systems,yes',
@@ -270,7 +271,7 @@ export function registerCsvImportRoutes(router) {
 
   // Step 1: Validate CSV and return dry-run preview (no DB writes!)
   router.post('/api/v1/participants/import/preview', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requirePermission(req, 'participants.import');
     const eventId = await getEventIdFromReq(req);
     const csvText = String(req.body?.csvText || '');
     if (!csvText.trim()) throw new HttpError(400, 'Please upload or paste a CSV file.');
@@ -279,7 +280,7 @@ export function registerCsvImportRoutes(router) {
 
   // Step 2: Confirm & commit valid rows transactionally (idempotent re-imports!)
   router.post('/api/v1/participants/import/confirm', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'participants.import');
     const eventId = await getEventIdFromReq(req);
     const csvText = String(req.body?.csvText || '');
     if (!csvText.trim()) throw new HttpError(400, 'CSV content is required to confirm import.');

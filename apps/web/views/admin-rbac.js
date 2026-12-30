@@ -1,4 +1,4 @@
-import { api } from '../api.js?v=6';
+import { api } from '../api.js?v=7';
 import { esc, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { toast, debounce } from '../components.js';

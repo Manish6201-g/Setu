@@ -147,6 +147,7 @@ export function connectRealtime(onEvent, onStatus) {
       'judge.lab_assigned',
       'evaluation.submitted',
       'announcement.published',
+      'rbac.updated',
     ];
     for (const name of eventNames) {
       es.addEventListener(name, (ev) => {

@@ -11,6 +11,7 @@ import { asString, asNumber } from '../validation.mjs';
 import { ADMIN_ROLES, OFFICIAL_TRACKS, WINNER_STRUCTURE, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
+import { requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 async function getActiveRubric(eventId) {
   const rubric = await db
@@ -38,7 +39,7 @@ export function registerJudgeRoutes(router) {
 
   // Admin: create new versioned rubric (preserves old versions for existing evaluations!)
   router.post('/api/v1/rubrics', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'judges.manage');
     const eventId = await getEventIdFromReq(req);
     const title = asString(req.body?.title, 'Rubric title', { required: true, max: 120 });
     const rawCriteria = Array.isArray(req.body?.criteria) ? req.body.criteria : [];
@@ -83,7 +84,7 @@ export function registerJudgeRoutes(router) {
 
   // Admin: list judges with assignment & completion stats
   router.get('/api/v1/judges', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requireAnyPermission(req, ['judges.view', 'judges.manage']);
     const eventId = await getEventIdFromReq(req);
     const judges = await db.prepare(`
       SELECT j.*, u.full_name, u.email, u.phone, u.is_active,
@@ -118,7 +119,7 @@ export function registerJudgeRoutes(router) {
 
   // Admin: assign judge to a lab and/or specific team(s)
   router.post('/api/v1/judge-assignments', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'judges.manage');
     const eventId = await getEventIdFromReq(req);
     const judgeId = asString(req.body?.judgeId, 'Judge', { required: true });
     const labId = asString(req.body?.labId, 'Lab', { max: 80 });
@@ -352,7 +353,7 @@ export function registerJudgeRoutes(router) {
 
   // Admin: view all evaluations, aggregated leaderboard (weighted/average), and correction history
   router.get('/api/v1/evaluations', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requireAnyPermission(req, ['evaluations.view', 'evaluations.correct']);
     const eventId = await getEventIdFromReq(req);
     const evals = await db.prepare(`
       SELECT e.*, t.team_code, t.name AS team_name, t.track, t.project_title,
@@ -461,7 +462,7 @@ export function registerJudgeRoutes(router) {
 
   // Admin: authorised correction of a LOCKED evaluation (preserves original values + reason + approver!)
   router.post('/api/v1/evaluations/:id/correct', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'evaluations.correct');
     const eventId = await getEventIdFromReq(req);
     const evalRow = await db.prepare('SELECT * FROM evaluations WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!evalRow) throw new HttpError(404, 'Evaluation not found');

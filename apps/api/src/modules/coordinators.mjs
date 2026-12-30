@@ -11,6 +11,7 @@ import { asString, asEnum } from '../validation.mjs';
 import { ADMIN_ROLES, MOVEMENT_REASONS, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime, refreshCoordinatorScope } from '../realtime.mjs';
+import { getRbacConfig, hasPermission, requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 function hasOverlap(aStart, aEnd, bStart, bEnd) {
   return new Date(aStart).getTime() < new Date(bEnd).getTime() && new Date(bStart).getTime() < new Date(aEnd).getTime();
@@ -19,7 +20,7 @@ function hasOverlap(aStart, aEnd, bStart, bEnd) {
 export function registerCoordinatorRoutes(router) {
   // Admin: list all coordinator accounts (both Lab & Check-in coordinators)
   router.get('/api/v1/coordinators', async (req) => {
-    requireRoles(req, ADMIN_ROLES);
+    await requireAnyPermission(req, ['coordinators.view', 'coordinators.assign', 'volunteers.view', 'volunteers.manage']);
     const eventId = await getEventIdFromReq(req);
     const users = await db
       .prepare(
@@ -40,7 +41,7 @@ export function registerCoordinatorRoutes(router) {
   router.get('/api/v1/coordinator-assignments', async (req) => {
     const user = requireAuth(req);
     const eventId = await getEventIdFromReq(req);
-    if (isAdmin(user)) {
+    if (isAdmin(user) || await hasPermission(user, 'coordinators.view', eventId) || await hasPermission(user, 'coordinators.assign', eventId)) {
       const rows = await db.prepare(`
         SELECT ca.*, u.full_name AS coordinator_name, u.email AS coordinator_email,
           l.code AS lab_code, l.name AS lab_name, l.building, l.floor, l.seat_capacity
@@ -60,7 +61,7 @@ export function registerCoordinatorRoutes(router) {
 
   // Admin: create coordinator lab assignment (detects overlapping shifts!)
   router.post('/api/v1/coordinator-assignments', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'coordinators.assign');
     const eventId = await getEventIdFromReq(req);
     const coordinatorId = asString(req.body?.coordinatorId, 'Coordinator', { required: true });
     const labId = asString(req.body?.labId, 'Lab', { required: true });
@@ -122,7 +123,7 @@ export function registerCoordinatorRoutes(router) {
 
   // Admin: update assignment status (activate, extend, cancel)
   router.patch('/api/v1/coordinator-assignments/:id', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'coordinators.assign');
     const eventId = await getEventIdFromReq(req);
     const row = await db.prepare('SELECT * FROM coordinator_lab_assignments WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!row) throw new HttpError(404, 'Assignment not found');
@@ -355,7 +356,10 @@ export function registerCoordinatorRoutes(router) {
     const labId = req.query?.labId || '';
     const direction = req.query?.direction || '';
 
-    if (isAdmin(user)) {
+    const rbacCfg = await getRbacConfig(eventId);
+    const hasExplicitMoveGrant = Boolean(rbacCfg.userOverrides[user.id]?.grant?.includes('movement.view'));
+    const canViewAllMovements = isAdmin(user) || await hasPermission(user, 'movement.correct', eventId) || hasExplicitMoveGrant || (user.role !== 'lab_coordinator' && await hasPermission(user, 'movement.view', eventId));
+    if (canViewAllMovements) {
       let sql = `
         SELECT m.*, p.full_name AS participant_name, p.registration_code, t.team_code, t.name AS team_name, l.code AS lab_code
         FROM movement_logs m
@@ -392,7 +396,7 @@ export function registerCoordinatorRoutes(router) {
 
   // Supervisor-approved movement correction (append-only: NEVER overwrites original record!)
   router.post('/api/v1/movements/:id/correct', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'movement.correct');
     const eventId = await getEventIdFromReq(req);
     const orig = await db.prepare('SELECT * FROM movement_logs WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!orig) throw new HttpError(404, 'Movement log not found');

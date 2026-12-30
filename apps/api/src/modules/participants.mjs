@@ -11,11 +11,12 @@ import { ADMIN_ROLES, CHECKIN_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
 import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
+import { requirePermission, requireAnyPermission } from '../rbac.mjs';
 
 export function registerParticipantRoutes(router) {
   // List participants (Admin / Check-in coordinator only; never expose full list to participants/judges)
   router.get('/api/v1/participants', async (req) => {
-    requireRoles(req, CHECKIN_ROLES);
+    await requireAnyPermission(req, ['participants.view', 'participants.create', 'participants.import', 'checkin.access', 'checkin.scan']);
     const eventId = await getEventIdFromReq(req);
     const q = (req.query?.q || '').trim().toLowerCase();
     const status = req.query?.status || '';
@@ -67,7 +68,7 @@ export function registerParticipantRoutes(router) {
 
   // Admin: create participant
   router.post('/api/v1/participants', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'participants.create');
     const eventId = await getEventIdFromReq(req);
     const fullName = asString(req.body?.fullName, 'Full name', { required: true, max: 120 });
     const email = asEmail(req.body?.email);
@@ -132,7 +133,7 @@ export function registerParticipantRoutes(router) {
 
   // Verify or update participant
   router.patch('/api/v1/participants/:id', async (req) => {
-    const actor = requireRoles(req, CHECKIN_ROLES);
+    const actor = await requireAnyPermission(req, ['checkin.scan', 'participants.create']);
     const eventId = await getEventIdFromReq(req);
     const p = await db.prepare('SELECT * FROM participants WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
     if (!p) throw new HttpError(404, 'Participant not found');
@@ -153,7 +154,7 @@ export function registerParticipantRoutes(router) {
 
   // Check-in a participant by ID, registration code, or QR token
   router.post('/api/v1/checkin', async (req) => {
-    const actor = requireRoles(req, CHECKIN_ROLES);
+    const actor = await requirePermission(req, 'checkin.scan');
     const eventId = await getEventIdFromReq(req);
     const lookup = asString(req.body?.code || req.body?.participantId || req.body?.qrToken, 'Code or participant ID', { required: true });
     const checkpoint = asString(req.body?.checkpoint, 'Checkpoint', { max: 80 }) || 'Main Registration Desk';
@@ -218,7 +219,7 @@ export function registerParticipantRoutes(router) {
 
   // Check-in entire team at once
   router.post('/api/v1/checkin/team/:teamId', async (req) => {
-    const actor = requireRoles(req, CHECKIN_ROLES);
+    const actor = await requirePermission(req, 'checkin.scan');
     const eventId = await getEventIdFromReq(req);
     const checkpoint = asString(req.body?.checkpoint, 'Checkpoint', { max: 80 }) || 'Main Registration Desk';
 
@@ -262,7 +263,7 @@ export function registerParticipantRoutes(router) {
 
   // List teams with member counts, IN/OUT counts, and active lab allocation
   router.get('/api/v1/teams', async (req) => {
-    requireRoles(req, CHECKIN_ROLES);
+    await requireAnyPermission(req, ['teams.view', 'teams.manage', 'labs.allocate', 'checkin.access', 'checkin.scan']);
     const eventId = await getEventIdFromReq(req);
     const teams = await db.prepare(`
       SELECT t.*,
@@ -293,7 +294,7 @@ export function registerParticipantRoutes(router) {
 
   // Create team
   router.post('/api/v1/teams', async (req) => {
-    const actor = requireRoles(req, ADMIN_ROLES);
+    const actor = await requirePermission(req, 'teams.manage');
     const eventId = await getEventIdFromReq(req);
     const name = asString(req.body?.name, 'Team name', { required: true, max: 120 });
     const track = asString(req.body?.track, 'Track', { max: 80 }) || 'Artificial Intelligence & Emerging Technologies';

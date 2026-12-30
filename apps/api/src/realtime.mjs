@@ -51,6 +51,12 @@ export async function addSseClient(req, res, user, eventId) {
 
 function canReceive(client, eventName, payload, scope) {
   if (scope.eventId && client.eventId !== scope.eventId) return false;
+  // Allow RBAC update push directly to an affected user; otherwise participants never receive Realtime pushes
+  if (eventName === 'rbac.updated') {
+    if (scope.userId && client.userId === scope.userId) return true;
+    if (scope.audience === 'all' && client.role !== 'participant' && client.role !== 'team_leader') return true;
+    return false;
+  }
   // Participants never receive Realtime pushes (load/manual refresh only)
   if (client.role === 'participant' || client.role === 'team_leader') return false;
   if (ADMIN_ROLES.has(client.role)) return true;

@@ -1,4 +1,4 @@
-import { api } from '../api.js?v=6';
+import { api } from '../api.js?v=7';
 import { esc, fmtIst, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
