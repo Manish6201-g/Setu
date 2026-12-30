@@ -971,6 +971,17 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 
   container.innerHTML = `
     <div class="fd-landing hl-armed" id="top">
+      <!-- Smooth SVG Liquid Gooey Filter (sRGB, padded region, zero tile artifacts) -->
+      <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+        <defs>
+          <filter id="fd-goo" x="-10%" y="-40%" width="120%" height="180%" color-interpolation-filters="sRGB">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+          </filter>
+        </defs>
+      </svg>
+
       <!-- Razor-thin live scroll progress indicator -->
       <div class="fd-scroll-prog" aria-hidden="true"><i data-scroll-prog></i></div>
 
@@ -1367,15 +1378,22 @@ export function renderPublicLanding(container, { onOpenLogin }) {
         </div>
       </section>
 
-      <!-- 10. SLEEK FLOATING CAPSULE DOCK -->
+      <!-- 10. REFINED LIQUID GOOEY BOTTOM PILL DOCK -->
       <nav class="fd-dock-wrap" data-fd-dock aria-label="Floating navigation">
+        <div class="fd-dock-goo" aria-hidden="true">
+          <span class="fd-blob is-logo"></span>
+          <span class="fd-blob is-nav"></span>
+          <span class="fd-blob is-cta"></span>
+        </div>
         <div class="fd-dock-content">
           <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
             <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" loading="lazy" decoding="async" alt="SHASTRA" />
           </button>
           <div class="fd-dock-links">
             <a href="#tracks" data-dock-link="tracks">Tracks</a>
+            <span aria-hidden="true">|</span>
             <a href="#process" data-dock-link="process">Process</a>
+            <span aria-hidden="true">|</span>
             <a href="#schedule" data-dock-link="schedule">Schedule</a>
           </div>
           <button type="button" class="fd-dock-cta" data-open-login>
