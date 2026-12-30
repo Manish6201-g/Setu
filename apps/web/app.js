@@ -2,7 +2,7 @@ import { api, connectRealtime, disconnectRealtime } from './api.js?v=2';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=27';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=28';
 import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=13';
 import { renderCoordinatorPortal } from './views/coordinator.js?v=4';
 import { renderJudgePortal } from './views/judge.js?v=2';
@@ -244,7 +244,7 @@ async function renderApp() {
       <!-- Corbel Top Header with Floating Glass Pill Tabs -->
       <header class="cb-header">
         <button type="button" class="cb-brand" id="brand-home-btn" aria-label="SHASTRA 2027 home">
-          <img src="/assets/shastra-logo.jpg?v=2" alt="SHASTRA logo" class="brand-logo-img" />
+          <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" decoding="async" alt="SHASTRA logo" class="brand-logo-img" />
           <span class="cb-brand-text">
             <strong>SHASTRA 2027</strong>
             <span>${esc(portalLabel)}</span>
@@ -416,6 +416,7 @@ async function renderApp() {
 
   appEl.querySelector('#dock-logout-btn').addEventListener('click', async () => {
     try { await api('/api/v1/auth/logout', { method: 'POST' }); } catch {}
+    localStorage.removeItem('sc_has_session');
     disconnectRealtime();
     state.user = null;
     state.refreshFn = null;
@@ -458,6 +459,7 @@ async function renderApp() {
 }
 
 function handleLoggedIn(user) {
+  localStorage.setItem('sc_has_session', '1');
   state.user = user;
   state.portal = defaultPortalForRole(user.role);
   state.section = state.user.role === 'checkin_coordinator' ? 'checkin' : 'overview';
@@ -470,14 +472,18 @@ function handleLoggedIn(user) {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
-  try {
-    const res = await api('/api/v1/auth/me');
-    if (res?.user) {
-      handleLoggedIn(res.user);
-      return;
+  // Only hit /api/v1/auth/me when a previous login set the non-secret hint flag
+  // (avoids blocking initial landing render and prevents guest 401 console errors).
+  if (localStorage.getItem('sc_has_session') === '1') {
+    try {
+      const res = await api('/api/v1/auth/me');
+      if (res?.user) {
+        handleLoggedIn(res.user);
+        return;
+      }
+    } catch {
+      localStorage.removeItem('sc_has_session');
     }
-  } catch {
-    // guest visitor
   }
   renderApp();
 })();
