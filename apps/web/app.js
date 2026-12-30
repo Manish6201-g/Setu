@@ -1,12 +1,12 @@
-import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=3';
+import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=4';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=35';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=14';
-import { renderCoordinatorPortal } from './views/coordinator.js?v=5';
-import { renderJudgePortal } from './views/judge.js?v=3';
-import { renderParticipantPortal } from './views/participant.js?v=4';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=36';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=15';
+import { renderCoordinatorPortal } from './views/coordinator.js?v=6';
+import { renderJudgePortal } from './views/judge.js?v=4';
+import { renderParticipantPortal } from './views/participant.js?v=5';
 
 const appEl = document.getElementById('app');
 
@@ -285,7 +285,7 @@ async function renderApp() {
 
         <div class="cb-header-right">
           ${switcher}
-          <button type="button" class="btn btn-ghost btn-sm" id="topbar-refresh-btn" aria-label="Refresh view" title="Refresh">${icon('refresh', 16)}</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="topbar-refresh-btn" aria-label="Refresh latest data" title="Refresh latest data">${icon('refresh', 16)}</button>
           <span class="avatar" title="${esc(`${user.fullName} — ${roleLabel(user.role)}`)}">${esc(initials(user.fullName))}</span>
         </div>
       </header>
@@ -462,7 +462,19 @@ async function renderApp() {
   };
 
   state.refreshFn = renderSection;
-  appEl.querySelector('#topbar-refresh-btn').addEventListener('click', () => renderSection({ forceFresh: true }));
+  const refreshBtn = appEl.querySelector('#topbar-refresh-btn');
+  refreshBtn.addEventListener('click', async () => {
+    if (refreshBtn.disabled) return;
+    refreshBtn.disabled = true;
+    refreshBtn.style.opacity = '0.6';
+    try {
+      await renderSection({ forceFresh: true });
+      toast('Latest data loaded', 'info');
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.style.opacity = '';
+    }
+  });
   await renderSection();
 }
 

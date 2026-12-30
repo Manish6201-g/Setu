@@ -1,7 +1,7 @@
 // API client + in-memory session-scoped GET cache + scoped real-time SSE connector
 // Private API responses are stored ONLY in RAM (never localStorage) and cleared on logout/401/mutation/SSE.
 const API_BASE = window.__SHASTHRA_API_BASE__ || '';
-const DEFAULT_GET_TTL_MS = 180_000;
+const DEFAULT_GET_TTL_MS = Infinity; // Stays in RAM while app is open; cleared on refresh/mutation/SSE/logout/401
 const NO_CACHE_PATHS = new Set(['/api/v1/auth/me', '/api/v1/events/stream']);
 
 const cacheStore = globalThis.__scApiCache || (globalThis.__scApiCache = {

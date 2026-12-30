@@ -1,4 +1,4 @@
-import { api, exportUrl } from '../api.js?v=3';
+import { api, exportUrl } from '../api.js?v=4';
 import { esc, fmtIst, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, statusBadge, openModal, closeModal, toast } from '../components.js';
