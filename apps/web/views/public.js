@@ -333,9 +333,9 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   // Elements
   const heroPinned = root.querySelector('[data-hero-pinned]');
   const heroCopy = root.querySelector('[data-fd-hero]');
-  const heroBioStage = root.querySelector('[data-fd-bio-stage]');
-  const heroBioHl = heroBioStage?.querySelector('[data-hl-draw]');
   const heroMarquee = root.querySelector('[data-hero-marquee]');
+  const focusParas = Array.from(root.querySelectorAll('[data-focus-para]'));
+  const markerEls = Array.from(root.querySelectorAll('[data-hl-marker]'));
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
   const tracksSection = root.querySelector('#tracks');
@@ -528,45 +528,64 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / Math.max(1, maxScroll))).toFixed(4)})`;
     }
 
-    // A. Two-Stage Pinned Hero Crossfade + LIVE 3D Perspective Marquee Corridor (exact .intro.is-pinned!)
-    if (!reduced && heroPinned && heroCopy && heroBioStage) {
+    // A. EXACT Frame-by-Frame Hero -> 3D Side Strips Exit -> Scroll-Scrubbed Bio Focus (matches user's 3 iPhone SE screenshots!)
+    if (!reduced && heroPinned && heroCopy) {
       const hr = heroPinned.getBoundingClientRect();
-      const span = Math.max(1, hr.height - vh);
+      const span = Math.max(1, hr.height);
       const hp = Math.min(1, Math.max(0, -hr.top / span));
-      // Stage 1: Hero slides straight upward cleanly like a film reel (exact reference hero-copy offset!)
-      const outP = Math.min(1, Math.max(0, hp / 0.44));
-      const outEase = srEaseOutQuart(outP);
-      heroCopy.style.transform = `translate3d(0, ${(-outEase * vh * 0.52).toFixed(1)}px, 0) scale(${(1 - outEase * 0.05).toFixed(3)})`;
-      heroCopy.style.opacity = String((1 - outEase * 1.15).toFixed(3));
-      heroCopy.style.filter = outEase > 0.08 ? `blur(${(outEase * 10).toFixed(1)}px)` : 'none';
-      const hideHero = outEase > 0.72;
+      // Frame 1 -> Frame 2: Hero glides straight UP off the top edge cleanly (stays crisp, no ghost blur!)
+      const shiftY = Math.max(0, -hr.top) * 0.28;
+      heroCopy.style.transform = `translate3d(0, ${(-shiftY).toFixed(1)}px, 0)`;
+      heroCopy.style.opacity = String(Math.max(0, 1 - Math.max(0, hp - 0.15) / 0.45).toFixed(3));
+      heroCopy.style.filter = 'none';
+      const hideHero = hp > 0.62;
       heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
       heroCopy.toggleAttribute('inert', hideHero);
 
-      // 3D Hero Marquee Corridor: pure clean white at y=0, sweeps IN as you scroll (0.04->0.34), OUT at 0.78->1.0!
+      // 3D Hero Side Walls: VISIBLE RIGHT AT y=0 on BOTH mobile (375px) & desktop!
+      // Slides smoothly UP and dissolves softly from bottom into white as user scrolls into the bio!
       if (heroMarquee) {
-        const enterP = Math.min(1, Math.max(0, (hp - 0.03) / 0.30));
-        const exitP = Math.min(1, Math.max(0, (hp - 0.74) / 0.24));
-        const mOp = srEaseOutQuart(enterP) * (1 - exitP);
-        const mDolly = (1 - srEaseOutQuart(enterP)) * 160 + exitP * 90;
-        heroMarquee.style.setProperty('--m3d-op', String((mOp * 0.92).toFixed(3)));
-        heroMarquee.style.setProperty('--m3d-dolly', `${mDolly.toFixed(1)}px`);
-        heroMarquee.style.setProperty('--m3d-spread', `${((1 - srEaseOutQuart(enterP)) * 9).toFixed(2)}vw`);
-        if (mOp > 0.02) heroM3d.wake();
+        const wallShift = Math.max(0, -hr.top) * 0.42;
+        const wallFade = Math.max(0, 1 - Math.max(0, hp - 0.30) / 0.58);
+        heroMarquee.style.transform = `translate3d(0, ${(-wallShift).toFixed(1)}px, 0)`;
+        heroMarquee.style.setProperty('--m3d-op', String(wallFade.toFixed(3)));
+        const vis = wallFade > 0.01 ? 'visible' : 'hidden';
+        heroMarquee.style.visibility = vis;
+        if (heroMarquee.parentElement) heroMarquee.parentElement.style.visibility = vis;
+        if (wallFade > 0.02) heroM3d.wake();
       }
+    }
 
-      // Stage 2: Centered bio statement rises & sharpens right inside the 3D corridor (0.28 -> 0.70)
-      const inP = Math.min(1, Math.max(0, (hp - 0.28) / 0.42));
-      const inEase = srEaseOutQuart(inP);
-      heroBioStage.style.transform = `translate3d(0, ${((1 - inEase) * 56).toFixed(1)}px, 0) scale(${(0.95 + inEase * 0.05).toFixed(3)})`;
-      heroBioStage.style.opacity = String(inEase.toFixed(3));
-      heroBioStage.style.filter = inEase < 0.96 ? `blur(${((1 - inEase) * 10).toFixed(1)}px)` : 'none';
-      const showBio = inP > 0.35;
-      heroBioStage.style.pointerEvents = showBio ? 'auto' : 'none';
-      heroBioStage.toggleAttribute('inert', !showBio);
-      if (heroBioHl) heroBioHl.classList.toggle('is-on', inP > 0.44);
-    } else if (reduced && heroBioHl) {
-      heroBioHl.classList.add('is-on');
+    // Frame 3: Scroll-Scrubbed Multi-Paragraph Bio Focus + Yellow Marker Wipe!
+    if (focusParas.length) {
+      if (reduced) {
+        focusParas.forEach((p) => { p.style.opacity = '1'; p.style.filter = 'none'; p.style.transform = 'none'; });
+        markerEls.forEach((m) => m.classList.add('is-on'));
+      } else {
+        const focusY = vh * 0.46;
+        focusParas.forEach((p) => {
+          const r = p.getBoundingClientRect();
+          const mid = r.top + r.height * 0.5;
+          const dist = mid - focusY; // > 0 means still below sweet spot (approaching); < 0 means passed
+          let focus = 1;
+          if (dist > 0) {
+            // Approaching from below: soft fade + blur (matches "Over the years..." peeking below!)
+            focus = Math.max(0, Math.min(1, 1 - (dist - 35) / (vh * 0.34)));
+          } else {
+            // Above sweet spot: keep clean & legible with only very gentle softening near very top
+            focus = Math.max(0.45, Math.min(1, 1 - (-dist - vh * 0.24) / (vh * 0.35)));
+          }
+          const op = 0.22 + focus * 0.78;
+          const blur = dist > 0 ? (1 - focus) * 6.5 : 0;
+          const ty = dist > 0 ? (1 - focus) * 10 : 0;
+          p.style.opacity = op.toFixed(3);
+          p.style.filter = blur > 0.15 ? `blur(${blur.toFixed(1)}px)` : 'none';
+          p.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0)`;
+          p.querySelectorAll('[data-hl-marker]').forEach((m) => {
+            m.classList.toggle('is-on', focus > 0.58 || dist < 0);
+          });
+        });
+      }
     }
 
     // A2. Clean Row-Aligned Scroll Lift on Tracks Grid & Podium Bar (zero crooked card offset!)
@@ -979,10 +998,14 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. ULTRA-CLEAN TWO-STAGE SCROLL-PINNED HERO + LIVE 3D MARQUEE CORRIDOR -->
-          <section class="fd-hero-pinned" data-hero-pinned>
-            <div class="fd-hero-sticky">
+          <!-- 1. HERO + VISIBLE 3D SIDE STRIPS (Frame 1) -> CLEAN UPWARD EXIT (Frame 2) -> FOCUS BIO (Frame 3)! -->
+          <section class="fd-intro-zone" data-hero-pinned>
+            <div class="fd-intro-walls" aria-hidden="true">
               ${renderM3dWall('data-hero-marquee', 'light')}
+              <div class="fd-intro-walls-fade"></div>
+            </div>
+
+            <div class="fd-intro-hero">
               <div class="fd-hero-inner" data-fd-hero>
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                   <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" fetchpriority="high" decoding="async" alt="" />
@@ -1012,22 +1035,27 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 
                 <p class="fd-mono-note fd-enter" style="--ed:420ms">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
               </div>
+            </div>
 
-              <!-- Stage 2: Crossfades into the exact same pinned viewport on scroll -->
-              <div class="fd-hero-bio-stage" data-fd-bio-stage>
-                <p class="fd-intro-bio-text">
-                  Built for ${hlSpan('1,000+ participants')} across 24 continuous hours of building —
-                  a calm, role-scoped command platform for teams, lab coordinators, judges, and CodeZen leadership.
-                </p>
-                <nav class="fd-quick-links" aria-label="Section links">
-                  <a href="#tracks">Tracks</a>
-                  <a href="#highlights">Highlights</a>
-                  <a href="#process">Process</a>
-                  <a href="#schedule">Schedule</a>
-                  <a href="#faq">FAQ</a>
-                  <button type="button" data-open-login>Portal</button>
-                </nav>
-              </div>
+            <!-- Frame 3: Scroll-scrubbed multi-paragraph focus bio + yellow marker highlight! -->
+            <div class="fd-story">
+              <p class="fd-story-p" data-focus-para>
+                Built for <span class="hl-marker" data-hl-marker>1,000+ participants</span> across 24 continuous hours of building — bringing teams, lab coordinators, judges, and CodeZen leadership together in one calm platform.
+              </p>
+              <p class="fd-story-p" data-focus-para>
+                Across <strong>6 official tracks</strong> every arena crowns its own Track Winner alongside <strong>1st, 2nd &amp; 3rd Overall</strong> — scored uniformly on a 6 criteria × 10 max marks rubric.
+              </p>
+              <p class="fd-story-p" data-focus-para>
+                From QR check-in and team-wise lab seating to locked judging and private My Venue passes — every step stays simple, fair, and fast all night long.
+              </p>
+              <nav class="fd-quick-links" style="margin-top:28px" aria-label="Section links">
+                <a href="#tracks">Tracks</a>
+                <a href="#highlights">Highlights</a>
+                <a href="#process">Process</a>
+                <a href="#schedule">Schedule</a>
+                <a href="#faq">FAQ</a>
+                <button type="button" data-open-login>Portal</button>
+              </nav>
             </div>
           </section>
 
