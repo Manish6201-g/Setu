@@ -124,14 +124,6 @@ function wrapSlWords(text, baseDelay = 0) {
     .join(' ');
 }
 
-function wrapScrubWords(text) {
-  return String(text || '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => `<span class="fd-scrub-w" data-scrub-w>${esc(word)}</span>`)
-    .join(' ');
-}
-
 let activeCleanup = null;
 
 function teardownLanding() {
@@ -339,12 +331,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   cleanups.push(initHalftoneCanvas(root.querySelector('[data-dot-canvas]'), reduced));
 
   // Elements
-  const heroPinned = root.querySelector('[data-hero-pinned]');
-  const heroCopy = root.querySelector('[data-fd-hero]');
-  const heroMarquee = root.querySelector('[data-hero-marquee]');
-  const storyWrap = root.querySelector('[data-fd-story]');
-  const scrubWords = Array.from(root.querySelectorAll('[data-scrub-w]'));
-  const markerEls = Array.from(root.querySelectorAll('[data-hl-marker]'));
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
   const tracksSection = root.querySelector('#tracks');
@@ -358,9 +344,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const darkCurtain = root.querySelector('[data-fd-curtain]');
   const curtainMarquee = root.querySelector('[data-curtain-marquee]');
   const scrollState = { vel: 0 };
-  const heroM3d = initMarquee3D(heroMarquee, { reduced, baseSpeed: 44, scrollDrivenRef: scrollState });
   const curtainM3d = initMarquee3D(curtainMarquee, { reduced, baseSpeed: 64, scrollDrivenRef: scrollState });
-  cleanups.push(() => { heroM3d.destroy(); curtainM3d.destroy(); });
+  cleanups.push(() => { curtainM3d.destroy(); });
   const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
@@ -535,74 +520,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     // 0. Fallback top scroll progress bar (native CSS animation-timeline: scroll() handles modern browsers)
     if (scrollProgBar && !supportsNativeScrollProg) {
       scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / Math.max(1, maxScroll))).toFixed(4)})`;
-    }
-
-    // A. EXACT Closing 3D Side Walls (narrow at y=0 -> pinch INWARD mid-scroll -> glide UP & dissolve!)
-    if (!reduced && heroPinned && heroCopy) {
-      const hr = heroPinned.getBoundingClientRect();
-      const span = Math.max(1, hr.height);
-      const hp = Math.min(1, Math.max(0, -hr.top / span));
-      // Hero glides straight UP off the top edge cleanly
-      const shiftY = Math.max(0, -hr.top) * 0.42;
-      heroCopy.style.transform = `translate3d(0, ${(-shiftY).toFixed(1)}px, 0)`;
-      heroCopy.style.opacity = String(Math.max(0, 1 - Math.max(0, hp - 0.14) / 0.42).toFixed(3));
-      heroCopy.style.filter = 'none';
-      const hideHero = hp > 0.58;
-      heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
-      heroCopy.toggleAttribute('inert', hideHero);
-
-      // Closing 3D Side Walls:
-      // Phase 1 (hp 0 -> 0.34): pinch INWARD smoothly toward center & tilt steeper (rotateY ±18 -> ±32deg)
-      // Phase 2 (hp 0.34 -> 0.90): glide UPWARD & dissolve softly into white right above the scrubbing bio!
-      if (heroMarquee) {
-        const closeP = Math.min(1, Math.max(0, hp / 0.34));
-        const closeEase = srEaseOutQuart(closeP);
-        const exitP = Math.min(1, Math.max(0, (hp - 0.34) / 0.56));
-        const exitEase = Math.pow(exitP, 1.35);
-        const wallShift = Math.max(0, -hr.top) * 0.48;
-        const wallFade = Math.max(0, 1 - exitEase);
-        const isMob = window.innerWidth <= 760;
-        const insetStart = isMob ? -22 : -9.5;
-        const insetClose = isMob ? -5.5 : -0.5;
-        const currentInset = insetStart + (insetClose - insetStart) * closeEase - exitP * 4;
-        const ry = (isMob ? 22 : 18) + closeEase * 12;
-        heroMarquee.style.transform = `translate3d(0, ${(-wallShift).toFixed(1)}px, 0)`;
-        heroMarquee.style.setProperty('--m3d-op', String(wallFade.toFixed(3)));
-        heroMarquee.style.setProperty('--close-x', `${currentInset.toFixed(2)}vw`);
-        heroMarquee.style.setProperty('--close-ry', `${ry.toFixed(1)}deg`);
-        const vis = wallFade > 0.01 ? 'visible' : 'hidden';
-        heroMarquee.style.visibility = vis;
-        if (heroMarquee.parentElement) heroMarquee.parentElement.style.visibility = vis;
-        if (wallFade > 0.02) heroM3d.wake();
-      }
-    }
-
-    // Frame 3: Word-by-Word Scroll-Scrubbed Reveal + Yellow Marker Wipe (exact "For [7+ years] I've designed..."!)
-    if (scrubWords.length && storyWrap) {
-      if (reduced) {
-        scrubWords.forEach((w) => { w.style.opacity = '1'; w.style.filter = 'none'; });
-        markerEls.forEach((m) => m.classList.add('is-on'));
-      } else {
-        const sr = storyWrap.getBoundingClientRect();
-        // Progress 0 when story enters bottom 76% of screen -> 1 when story reaches top 16%
-        const startY = vh * 0.78;
-        const endY = -sr.height * 0.42;
-        const storyP = Math.min(1, Math.max(0, (startY - sr.top) / Math.max(1, startY - endY)));
-        const total = scrubWords.length;
-        const spread = 4.2;
-        scrubWords.forEach((w, i) => {
-          const wp = Math.min(1, Math.max(0, (storyP * (total + spread * 1.4) - i) / spread));
-          const op = 0.08 + wp * 0.92;
-          const blur = (1 - wp) * 4.5;
-          w.style.opacity = op.toFixed(3);
-          w.style.filter = blur > 0.15 ? `blur(${blur.toFixed(1)}px)` : 'none';
-        });
-        markerEls.forEach((m) => {
-          const idx = Number(m.dataset.markerIdx || 2);
-          const mp = Math.min(1, Math.max(0, (storyP * (total + spread * 1.4) - idx) / spread));
-          m.style.backgroundSize = `${(mp * 100).toFixed(1)}% 84%`;
-        });
-      }
     }
 
     // A2. Clean Row-Aligned Scroll Lift on Tracks Grid & Podium Bar (zero crooked card offset!)
@@ -1015,15 +932,10 @@ export function renderPublicLanding(container, { onOpenLogin }) {
       <!-- MAIN WHITE ROUNDED SHEET (reveals fixed dark 3D curtain beneath!) -->
       <div class="fd-sheet">
         <main id="main-content">
-          <!-- 1. HERO + VISIBLE 3D SIDE STRIPS (Frame 1) -> CLEAN UPWARD EXIT (Frame 2) -> FOCUS BIO (Frame 3)! -->
-          <section class="fd-intro-zone" data-hero-pinned>
-            <div class="fd-intro-walls" aria-hidden="true">
-              ${renderM3dWall('data-hero-marquee', 'light')}
-              <div class="fd-intro-walls-fade"></div>
-            </div>
-
+          <!-- 1. CLEAN, ZERO-LAG HERO + EDITORIAL OVERVIEW -->
+          <section class="fd-intro-zone">
             <div class="fd-intro-hero">
-              <div class="fd-hero-inner" data-fd-hero>
+              <div class="fd-hero-inner">
                 <div class="fd-emblem fd-enter" style="--ed:0ms" aria-hidden="true">
                   <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" fetchpriority="high" decoding="async" alt="" />
                 </div>
@@ -1054,16 +966,15 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               </div>
             </div>
 
-            <!-- Frame 3: Word-by-word scroll-scrubbed bio + yellow marker highlight! -->
-            <div class="fd-story" data-fd-story>
+            <div class="fd-story">
               <p class="fd-story-p">
-                ${wrapScrubWords('Built for')} <span class="hl-marker" data-hl-marker data-marker-idx="2"><span class="fd-scrub-w" data-scrub-w>1,000+</span> <span class="fd-scrub-w" data-scrub-w>participants</span></span> ${wrapScrubWords('across 24 continuous hours of building — bringing teams, lab coordinators, judges, and CodeZen leadership into one calm platform.')}
+                Built for <span class="hl-marker is-on">1,000+ participants</span> across 24 continuous hours of building — bringing teams, lab coordinators, judges, and CodeZen leadership into one calm platform.
               </p>
               <p class="fd-story-p">
-                ${wrapScrubWords('Across 6 official tracks every arena crowns its own Track Winner alongside 1st, 2nd & 3rd Overall — scored uniformly on a 6 criteria × 10 max marks rubric.')}
+                Across <strong>6 official tracks</strong> every arena crowns its own Track Winner alongside <strong>1st, 2nd &amp; 3rd Overall</strong> — scored uniformly on a 6 criteria × 10 max marks rubric.
               </p>
               <p class="fd-story-p">
-                ${wrapScrubWords('From QR check-in and team-wise lab seating to locked judging and private My Venue passes — every step stays simple, fair, and fast all night long.')}
+                From QR check-in and team-wise lab seating to locked judging and private My Venue passes — every step stays simple, fair, and fast all night long.
               </p>
               <nav class="fd-quick-links" style="margin-top:24px" aria-label="Section links">
                 <a href="#tracks">Tracks</a>
