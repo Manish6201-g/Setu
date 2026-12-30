@@ -124,6 +124,14 @@ function wrapSlWords(text, baseDelay = 0) {
     .join(' ');
 }
 
+function wrapScrubWords(text) {
+  return String(text || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `<span class="fd-scrub-w" data-scrub-w>${esc(word)}</span>`)
+    .join(' ');
+}
+
 let activeCleanup = null;
 
 function teardownLanding() {
@@ -334,7 +342,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const heroPinned = root.querySelector('[data-hero-pinned]');
   const heroCopy = root.querySelector('[data-fd-hero]');
   const heroMarquee = root.querySelector('[data-hero-marquee]');
-  const focusParas = Array.from(root.querySelectorAll('[data-focus-para]'));
+  const storyWrap = root.querySelector('[data-fd-story]');
+  const scrubWords = Array.from(root.querySelectorAll('[data-scrub-w]'));
   const markerEls = Array.from(root.querySelectorAll('[data-hl-marker]'));
   const scrollProgBar = root.querySelector('[data-scroll-prog]');
   const supportsNativeScrollProg = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
@@ -528,27 +537,39 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       scrollProgBar.style.transform = `scaleX(${Math.min(1, Math.max(0, smoothY / Math.max(1, maxScroll))).toFixed(4)})`;
     }
 
-    // A. EXACT Frame-by-Frame Hero -> 3D Side Strips Exit -> Scroll-Scrubbed Bio Focus (matches user's 3 iPhone SE screenshots!)
+    // A. EXACT Closing 3D Side Walls (narrow at y=0 -> pinch INWARD mid-scroll -> glide UP & dissolve!)
     if (!reduced && heroPinned && heroCopy) {
       const hr = heroPinned.getBoundingClientRect();
       const span = Math.max(1, hr.height);
       const hp = Math.min(1, Math.max(0, -hr.top / span));
-      // Frame 1 -> Frame 2: Hero glides straight UP off the top edge cleanly (stays crisp, no ghost blur!)
-      const shiftY = Math.max(0, -hr.top) * 0.28;
+      // Hero glides straight UP off the top edge cleanly
+      const shiftY = Math.max(0, -hr.top) * 0.42;
       heroCopy.style.transform = `translate3d(0, ${(-shiftY).toFixed(1)}px, 0)`;
-      heroCopy.style.opacity = String(Math.max(0, 1 - Math.max(0, hp - 0.15) / 0.45).toFixed(3));
+      heroCopy.style.opacity = String(Math.max(0, 1 - Math.max(0, hp - 0.14) / 0.42).toFixed(3));
       heroCopy.style.filter = 'none';
-      const hideHero = hp > 0.62;
+      const hideHero = hp > 0.58;
       heroCopy.style.pointerEvents = hideHero ? 'none' : 'auto';
       heroCopy.toggleAttribute('inert', hideHero);
 
-      // 3D Hero Side Walls: VISIBLE RIGHT AT y=0 on BOTH mobile (375px) & desktop!
-      // Slides smoothly UP and dissolves softly from bottom into white as user scrolls into the bio!
+      // Closing 3D Side Walls:
+      // Phase 1 (hp 0 -> 0.34): pinch INWARD smoothly toward center & tilt steeper (rotateY ±18 -> ±32deg)
+      // Phase 2 (hp 0.34 -> 0.90): glide UPWARD & dissolve softly into white right above the scrubbing bio!
       if (heroMarquee) {
-        const wallShift = Math.max(0, -hr.top) * 0.42;
-        const wallFade = Math.max(0, 1 - Math.max(0, hp - 0.30) / 0.58);
+        const closeP = Math.min(1, Math.max(0, hp / 0.34));
+        const closeEase = srEaseOutQuart(closeP);
+        const exitP = Math.min(1, Math.max(0, (hp - 0.34) / 0.56));
+        const exitEase = Math.pow(exitP, 1.35);
+        const wallShift = Math.max(0, -hr.top) * 0.48;
+        const wallFade = Math.max(0, 1 - exitEase);
+        const isMob = window.innerWidth <= 760;
+        const insetStart = isMob ? -22 : -9.5;
+        const insetClose = isMob ? -5.5 : -0.5;
+        const currentInset = insetStart + (insetClose - insetStart) * closeEase - exitP * 4;
+        const ry = (isMob ? 22 : 18) + closeEase * 12;
         heroMarquee.style.transform = `translate3d(0, ${(-wallShift).toFixed(1)}px, 0)`;
         heroMarquee.style.setProperty('--m3d-op', String(wallFade.toFixed(3)));
+        heroMarquee.style.setProperty('--close-x', `${currentInset.toFixed(2)}vw`);
+        heroMarquee.style.setProperty('--close-ry', `${ry.toFixed(1)}deg`);
         const vis = wallFade > 0.01 ? 'visible' : 'hidden';
         heroMarquee.style.visibility = vis;
         if (heroMarquee.parentElement) heroMarquee.parentElement.style.visibility = vis;
@@ -556,34 +577,30 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       }
     }
 
-    // Frame 3: Scroll-Scrubbed Multi-Paragraph Bio Focus + Yellow Marker Wipe!
-    if (focusParas.length) {
+    // Frame 3: Word-by-Word Scroll-Scrubbed Reveal + Yellow Marker Wipe (exact "For [7+ years] I've designed..."!)
+    if (scrubWords.length && storyWrap) {
       if (reduced) {
-        focusParas.forEach((p) => { p.style.opacity = '1'; p.style.filter = 'none'; p.style.transform = 'none'; });
+        scrubWords.forEach((w) => { w.style.opacity = '1'; w.style.filter = 'none'; });
         markerEls.forEach((m) => m.classList.add('is-on'));
       } else {
-        const focusY = vh * 0.46;
-        focusParas.forEach((p) => {
-          const r = p.getBoundingClientRect();
-          const mid = r.top + r.height * 0.5;
-          const dist = mid - focusY; // > 0 means still below sweet spot (approaching); < 0 means passed
-          let focus = 1;
-          if (dist > 0) {
-            // Approaching from below: soft fade + blur (matches "Over the years..." peeking below!)
-            focus = Math.max(0, Math.min(1, 1 - (dist - 35) / (vh * 0.34)));
-          } else {
-            // Above sweet spot: keep clean & legible with only very gentle softening near very top
-            focus = Math.max(0.45, Math.min(1, 1 - (-dist - vh * 0.24) / (vh * 0.35)));
-          }
-          const op = 0.22 + focus * 0.78;
-          const blur = dist > 0 ? (1 - focus) * 6.5 : 0;
-          const ty = dist > 0 ? (1 - focus) * 10 : 0;
-          p.style.opacity = op.toFixed(3);
-          p.style.filter = blur > 0.15 ? `blur(${blur.toFixed(1)}px)` : 'none';
-          p.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0)`;
-          p.querySelectorAll('[data-hl-marker]').forEach((m) => {
-            m.classList.toggle('is-on', focus > 0.58 || dist < 0);
-          });
+        const sr = storyWrap.getBoundingClientRect();
+        // Progress 0 when story enters bottom 76% of screen -> 1 when story reaches top 16%
+        const startY = vh * 0.78;
+        const endY = -sr.height * 0.42;
+        const storyP = Math.min(1, Math.max(0, (startY - sr.top) / Math.max(1, startY - endY)));
+        const total = scrubWords.length;
+        const spread = 4.2;
+        scrubWords.forEach((w, i) => {
+          const wp = Math.min(1, Math.max(0, (storyP * (total + spread * 1.4) - i) / spread));
+          const op = 0.08 + wp * 0.92;
+          const blur = (1 - wp) * 4.5;
+          w.style.opacity = op.toFixed(3);
+          w.style.filter = blur > 0.15 ? `blur(${blur.toFixed(1)}px)` : 'none';
+        });
+        markerEls.forEach((m) => {
+          const idx = Number(m.dataset.markerIdx || 2);
+          const mp = Math.min(1, Math.max(0, (storyP * (total + spread * 1.4) - idx) / spread));
+          m.style.backgroundSize = `${(mp * 100).toFixed(1)}% 84%`;
         });
       }
     }
@@ -1037,18 +1054,18 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               </div>
             </div>
 
-            <!-- Frame 3: Scroll-scrubbed multi-paragraph focus bio + yellow marker highlight! -->
-            <div class="fd-story">
-              <p class="fd-story-p" data-focus-para>
-                Built for <span class="hl-marker" data-hl-marker>1,000+ participants</span> across 24 continuous hours of building — bringing teams, lab coordinators, judges, and CodeZen leadership together in one calm platform.
+            <!-- Frame 3: Word-by-word scroll-scrubbed bio + yellow marker highlight! -->
+            <div class="fd-story" data-fd-story>
+              <p class="fd-story-p">
+                ${wrapScrubWords('Built for')} <span class="hl-marker" data-hl-marker data-marker-idx="2"><span class="fd-scrub-w" data-scrub-w>1,000+</span> <span class="fd-scrub-w" data-scrub-w>participants</span></span> ${wrapScrubWords('across 24 continuous hours of building — bringing teams, lab coordinators, judges, and CodeZen leadership into one calm platform.')}
               </p>
-              <p class="fd-story-p" data-focus-para>
-                Across <strong>6 official tracks</strong> every arena crowns its own Track Winner alongside <strong>1st, 2nd &amp; 3rd Overall</strong> — scored uniformly on a 6 criteria × 10 max marks rubric.
+              <p class="fd-story-p">
+                ${wrapScrubWords('Across 6 official tracks every arena crowns its own Track Winner alongside 1st, 2nd & 3rd Overall — scored uniformly on a 6 criteria × 10 max marks rubric.')}
               </p>
-              <p class="fd-story-p" data-focus-para>
-                From QR check-in and team-wise lab seating to locked judging and private My Venue passes — every step stays simple, fair, and fast all night long.
+              <p class="fd-story-p">
+                ${wrapScrubWords('From QR check-in and team-wise lab seating to locked judging and private My Venue passes — every step stays simple, fair, and fast all night long.')}
               </p>
-              <nav class="fd-quick-links" style="margin-top:28px" aria-label="Section links">
+              <nav class="fd-quick-links" style="margin-top:24px" aria-label="Section links">
                 <a href="#tracks">Tracks</a>
                 <a href="#highlights">Highlights</a>
                 <a href="#process">Process</a>
