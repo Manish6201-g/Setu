@@ -2,64 +2,7 @@ import { api } from '../api.js?v=6';
 import { esc, fmtIst, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
-
-const JOURNEY_STEPS = [
-  {
-    n: 1,
-    label: 'External Registration',
-    title: 'Register externally & get confirmed',
-    desc: 'Participants register on the official event website. Once verified, teams are added to SHASTRA COMMAND with individual QR credentials for seamless entry.',
-    meta: 'Official registration • Personal QR pass',
-    artKicker: 'STAGE 01',
-    artValue: '1,000+',
-    artSub: 'Verified passes ready',
-    artBars: [35, 55, 78, 92],
-  },
-  {
-    n: 2,
-    label: 'Check-in & QR Desk',
-    title: 'Verify identity in seconds',
-    desc: 'At arrival, the Check-in Desk verifies each team and scans QR passes. Attendance updates instantly across the event desk.',
-    meta: 'Fast entry check-in • All timings in IST',
-    artKicker: 'STAGE 02',
-    artValue: 'QR Scan',
-    artSub: 'Instant arrival check-in',
-    artBars: [88, 72, 95, 64],
-  },
-  {
-    n: 3,
-    label: 'Lab Allocation',
-    title: 'Team-wise seats with zero overbooking',
-    desc: 'Every active team member is assigned together to a single lab so squads build side by side with guaranteed seating.',
-    meta: 'Dedicated team seating • Check My Venue anytime',
-    artKicker: 'STAGE 03',
-    artValue: '6 Labs',
-    artSub: 'Guaranteed squad seating',
-    artBars: [60, 84, 70, 96],
-  },
-  {
-    n: 4,
-    label: '24h Build & Ops',
-    title: 'Lab-only movement & live coordination',
-    desc: 'Lab coordinators manage IN/OUT check-outs right from their assigned lab with zero campus-gate or GPS tracking. Announcements, schedules, volunteers, and support stay smooth all night.',
-    meta: 'Dedicated lab coordinators • 24-hour support',
-    artKicker: 'STAGE 04',
-    artValue: '24 Hrs',
-    artSub: 'Live IN/OUT lab desk',
-    artBars: [94, 80, 68, 90],
-  },
-  {
-    n: 5,
-    label: 'Judging & Podium',
-    title: '6×10 uniform rubric & winners',
-    desc: 'Judges evaluate only their assigned teams using 6 criteria × 10 max marks = 60 total across every track. Submissions lock fairly and crown 6 Track Winners plus 1st, 2nd, and 3rd Overall.',
-    meta: 'Fair & independent judging • Transparent results',
-    artKicker: 'STAGE 05',
-    artValue: '6 × 10',
-    artSub: '60 total • 9 trophies',
-    artBars: [100, 92, 86, 98],
-  },
-];
+import { renderProcessStepperSection, mountProcessStepper } from './process-stepper.js?v=1';
 
 const HIGHLIGHTS = [
   {
@@ -363,95 +306,8 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const dockLinks = Array.from(root.querySelectorAll('[data-dock-link]'));
   const scrollSections = ['tracks', 'process', 'schedule'].map((id) => ({ id, el: root.querySelector(`#${id}`) }));
 
-  // Scroll-pinned 5-step tick-mark ruler (exact floo.design .sl--ruler!)
-  const rulerSection = root.querySelector('[data-ruler-scroll]');
-  const rulerTrack = root.querySelector('[data-ruler-track]');
-  const rulerGlider = root.querySelector('[data-ruler-glider]');
-  const rulerFill = root.querySelector('[data-ruler-fill]');
-  const rulerBtns = Array.from(root.querySelectorAll('[data-step-btn]'));
-  const stepBody = root.querySelector('[data-step-body]');
-  const stepNum = root.querySelector('[data-step-num]');
-  const stepTitle = root.querySelector('[data-step-title]');
-  const stepDesc = root.querySelector('[data-step-desc]');
-  const stepMeta = root.querySelector('[data-step-meta]');
-  const stepMobPill = root.querySelector('[data-step-mob-pill]');
-  const stepArtSoft = root.querySelector('[data-sl-art-soft]');
-  const stepArtSharp = root.querySelector('[data-sl-art-sharp]');
-
-  const renderStepArtHtml = (step) => `
-    <span class="fd-sl-art-kicker">${esc(step.artKicker)}</span>
-    <strong class="fd-sl-art-val">${esc(step.artValue)}</strong>
-    <span class="fd-sl-art-sub">${esc(step.artSub)}</span>
-    <div class="fd-sl-art-bars" aria-hidden="true">
-      ${step.artBars.map((h) => `<i style="--bh:${h}%"></i>`).join('')}
-    </div>
-  `;
-
-  let activeStep = 0;
-  let manualLockUntil = 0;
-
-  const moveGlider = () => {};
-  const setStep = (idx, animateText = true) => {
-    if (idx === activeStep && animateText) return;
-    const step = JOURNEY_STEPS[idx];
-    if (!step) return;
-    activeStep = idx;
-    rulerBtns.forEach((b, i) => {
-      b.classList.toggle('is-active', i === idx);
-      b.classList.toggle('is-done', i < idx);
-      b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
-    });
-    if (stepMobPill) stepMobPill.textContent = step.label;
-    const apply = () => {
-      if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
-      if (stepTitle) {
-        if (animateText && !reduced) {
-          stepTitle.innerHTML = wrapSlWords(step.title, 0);
-        } else {
-          stepTitle.textContent = step.title;
-        }
-      }
-      if (stepDesc) {
-        if (animateText && !reduced) {
-          stepDesc.innerHTML = wrapSlWords(step.desc, 40);
-        } else {
-          stepDesc.textContent = step.desc;
-        }
-      }
-      if (stepMeta) stepMeta.textContent = step.meta;
-      if (stepArtSharp) stepArtSharp.innerHTML = renderStepArtHtml(step);
-    };
-    if (!animateText || reduced || !stepBody) { apply(); return; }
-    if (stepArtSoft && stepArtSharp) {
-      stepArtSoft.innerHTML = stepArtSharp.innerHTML;
-      stepArtSoft.classList.add('is-fading');
-      stepArtSharp.classList.remove('is-in');
-    }
-    stepBody.classList.add('is-swapping');
-    setTimeout(() => {
-      apply();
-      stepBody.classList.remove('is-swapping');
-      if (stepArtSharp) {
-        void stepArtSharp.offsetWidth;
-        stepArtSharp.classList.add('is-in');
-      }
-      if (stepArtSoft) {
-        setTimeout(() => stepArtSoft.classList.remove('is-fading'), 340);
-      }
-    }, 120);
-  };
-
-  requestAnimationFrame(() => moveGlider(rulerBtns[0]));
-  const onResizeRuler = () => moveGlider(rulerBtns[activeStep] || rulerBtns[0]);
-  window.addEventListener('resize', onResizeRuler, { passive: true });
-  cleanups.push(() => window.removeEventListener('resize', onResizeRuler));
-
-  rulerBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      manualLockUntil = performance.now() + 1800;
-      setStep(Number(btn.dataset.stepBtn), true);
-    });
-  });
+  // 4. Scroll-driven 21st.dev Process Stepper with animated SVG line art
+  cleanups.push(mountProcessStepper(root));
 
   // Pointer tilt for 3D highlight showcase card
   let hoverRx = 0;
@@ -612,18 +468,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
         const ry = Math.max(-14, Math.min(14, 7 - mid * 8 + hoverRy));
         const sc = 0.96 + (1 - Math.min(1, Math.abs(mid) * 1.2)) * 0.04;
         tiltCard.style.transform = `perspective(1100px) translate3d(0, ${ty.toFixed(1)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
-      }
-    }
-
-    // C. Scroll-pinned 5-Step Ruler progression + live progress bar fill
-    if (rulerSection) {
-      const rr = rulerSection.getBoundingClientRect();
-      const scrollable = Math.max(1, rr.height - vh);
-      const prog = Math.min(1, Math.max(0, -rr.top / scrollable));
-      if (rulerFill) rulerFill.style.transform = `scaleX(${prog.toFixed(4)})`;
-      if (performance.now() > manualLockUntil && rr.top <= 40 && rr.bottom >= vh * 0.35) {
-        const idx = Math.min(JOURNEY_STEPS.length - 1, Math.floor(prog * JOURNEY_STEPS.length));
-        if (idx !== activeStep) setStep(idx, true);
       }
     }
 
@@ -1142,66 +986,8 @@ export function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 4. STICKY SCROLL-PINNED 5-STEP RULER (exact floo.design .sl__pin!) -->
-          <section class="fd-ruler-scroll" id="process" data-ruler-scroll>
-            <div class="fd-ruler-pin">
-              <div class="fd-wrap">
-                <div class="fd-center-head" data-fd-reveal>
-                  <h2 class="fd-h2-split fd-reveal-blur">
-                    <strong>5 steps</strong> <span>from ${hlSpan('registration to winners')}</span>
-                  </h2>
-                  <p class="fd-mono-note" style="margin-top:10px">Scroll or click any step</p>
-                </div>
-
-                <div class="fd-ruler-wrap">
-                  <div class="fd-step-mob-pill-wrap">
-                    <span class="fd-step-mob-pill" data-step-mob-pill>${esc(JOURNEY_STEPS[0].label)}</span>
-                  </div>
-                  <div class="fd-ruler" data-ruler-track role="group" aria-label="Hackathon flow steps">
-                    <span class="fd-ruler-glider" data-ruler-glider aria-hidden="true"></span>
-                    ${JOURNEY_STEPS.map((s, i) => `
-                      <button
-                        type="button"
-                        class="fd-ruler-step ${i === 0 ? 'is-active' : ''}"
-                        data-step-btn="${i}"
-                        aria-pressed="${i === 0 ? 'true' : 'false'}"
-                      >
-                        <span class="fd-ruler-num">${s.n}</span>
-                        <span class="fd-ruler-lbl">${esc(s.label)}</span>
-                      </button>
-                    `).join('')}
-                  </div>
-
-                  <div class="fd-step-card">
-                    <div class="fd-ruler-progress" aria-hidden="true"><i data-ruler-fill></i></div>
-                    <div class="fd-step-body" data-step-body>
-                      <div class="fd-step-grid">
-                        <div class="fd-step-copy">
-                          <div class="fd-step-meta-row">
-                            <span class="fd-mono-tag" data-step-num>01 / 05</span>
-                            <span class="fd-mono-muted" data-step-meta>${esc(JOURNEY_STEPS[0].meta)}</span>
-                          </div>
-                          <h3 class="fd-step-title" data-step-title>${esc(JOURNEY_STEPS[0].title)}</h3>
-                          <p data-step-desc>${esc(JOURNEY_STEPS[0].desc)}</p>
-                        </div>
-                        <div class="fd-sl-art-stage" aria-hidden="true">
-                          <div class="fd-sl-art fd-sl-art-soft" data-sl-art-soft></div>
-                          <div class="fd-sl-art fd-sl-art-sharp is-in" data-sl-art-sharp>
-                            <span class="fd-sl-art-kicker">${esc(JOURNEY_STEPS[0].artKicker)}</span>
-                            <strong class="fd-sl-art-val">${esc(JOURNEY_STEPS[0].artValue)}</strong>
-                            <span class="fd-sl-art-sub">${esc(JOURNEY_STEPS[0].artSub)}</span>
-                            <div class="fd-sl-art-bars">
-                              ${JOURNEY_STEPS[0].artBars.map((h) => `<i style="--bh:${h}%"></i>`).join('')}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <!-- 4. STICKY 21ST.DEV PROCESS STEPPER WITH ANIMATED SVG LINE ART -->
+          ${renderProcessStepperSection()}
 
           <!-- 5. OPERATIONS, IN PRACTICE (exact floo.design #experience accordion + monogram badges + mono strip!) -->
           <section class="fd-wrap fd-section" id="operations">
