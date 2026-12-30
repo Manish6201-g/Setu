@@ -4286,6 +4286,9 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   animation: ps-tip-in 0.28s var(--ps-ease) forwards;
 }
 
+.ps-root.is-compact .ps-track {
+  margin-top: 26px;
+}
 .ps-root.is-compact .ps-tip {
   display: inline-flex;
 }
@@ -4565,7 +4568,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
     padding: 36px 18px 92px;
   }
   .ps-inner {
-    gap: 18px;
+    gap: 12px;
   }
   .ps-heading {
     font-size: clamp(24px, 7vw, 32px);

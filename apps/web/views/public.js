@@ -2,7 +2,7 @@ import { api } from '../api.js?v=6';
 import { esc, fmtIst, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
-import { renderProcessStepperSection, mountProcessStepper } from './process-stepper.js?v=2';
+import { renderProcessStepperSection, mountProcessStepper } from './process-stepper.js?v=3';
 
 const HIGHLIGHTS = [
   {
