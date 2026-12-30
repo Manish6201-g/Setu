@@ -120,7 +120,7 @@ function wrapSlWords(text, baseDelay = 0) {
   return String(text || '')
     .split(/\s+/)
     .filter(Boolean)
-    .map((word, i) => `<span class="fd-sl-word" style="--wd:${baseDelay + i * 26}ms">${esc(word)}</span>`)
+    .map((word, i) => `<span class="fd-sl-word" style="--wd:${baseDelay + Math.min(i, 18) * 10}ms">${esc(word)}</span>`)
     .join(' ');
 }
 
@@ -402,7 +402,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
       }
       if (stepDesc) {
         if (animateText && !reduced) {
-          stepDesc.innerHTML = wrapSlWords(step.desc, 110);
+          stepDesc.innerHTML = wrapSlWords(step.desc, 40);
         } else {
           stepDesc.textContent = step.desc;
         }
