@@ -48,7 +48,7 @@ async function buildUserProfile(user, eventId) {
 export function registerAuthRoutes(router) {
   // Public login
   router.post('/api/v1/auth/login', async (req, res) => {
-    router.checkRateLimit(`login-ip:${getClientIp(req)}`, 20, 60_000);
+    router.checkRateLimit(`login-ip:${getClientIp(req)}`, 200, 60_000);
     const email = asEmail(req.body?.email);
     router.checkRateLimit(`login-email:${email}`, 10, 60_000);
     const password = asString(req.body?.password, 'Password', { required: true, min: 4, max: 128 });
