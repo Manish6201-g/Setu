@@ -17,12 +17,22 @@ function hasOverlap(aStart, aEnd, bStart, bEnd) {
 }
 
 export function registerCoordinatorRoutes(router) {
-  // Admin: list all coordinator accounts
+  // Admin: list all coordinator accounts (both Lab & Check-in coordinators)
   router.get('/api/v1/coordinators', async (req) => {
     requireRoles(req, ADMIN_ROLES);
+    const eventId = await getEventIdFromReq(req);
     const users = await db
-      .prepare(`SELECT id, full_name, email, phone, is_active FROM users WHERE role_code = 'lab_coordinator' ORDER BY full_name ASC`)
-      .all();
+      .prepare(
+        `SELECT u.id, u.full_name, u.email, u.phone, u.role_code, u.is_active, u.last_login_at,
+                COALESCE((
+                  SELECT COUNT(*) FROM coordinator_lab_assignments ca
+                  WHERE ca.coordinator_id = u.id AND ca.event_id = ? AND ca.status != 'cancelled'
+                ), 0) AS assignment_count
+         FROM users u
+         WHERE u.role_code IN ('lab_coordinator', 'checkin_coordinator')
+         ORDER BY u.role_code ASC, u.full_name ASC`
+      )
+      .all(eventId);
     return { coordinators: users };
   });
 

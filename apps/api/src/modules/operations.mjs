@@ -1,7 +1,7 @@
 import { db, getEventIdFromReq } from '../db.mjs';
 import { requireAuth, requireRoles, newId, HttpError } from '../security.mjs';
 import { asString, asEnum } from '../validation.mjs';
-import { ADMIN_ROLES, OPS_ROLES, INCIDENT_SEVERITIES, INCIDENT_STATUSES, nowIsoUtc } from '../config.mjs';
+import { ADMIN_ROLES, OPS_ROLES, nowIsoUtc } from '../config.mjs';
 import { logAudit } from '../audit.mjs';
 import { emitRealtime } from '../realtime.mjs';
 import { cacheInvalidatePrefix } from '../cache.mjs';
@@ -32,44 +32,6 @@ export function registerOperationsRoutes(router) {
     cacheInvalidatePrefix('public:');
     await logAudit({ eventId, actor, action: 'schedule.created', entityType: 'schedule_item', entityId: id, after: { title, venue } });
     return { status: 201, body: { id } };
-  });
-
-  // Incidents (any signed-in user can report an incident; Admin/Ops manage & resolve)
-  router.get('/api/v1/incidents', async (req) => {
-    requireRoles(req, OPS_ROLES);
-    const eventId = await getEventIdFromReq(req);
-    return { incidents: await db.prepare('SELECT * FROM incidents WHERE event_id = ? ORDER BY reported_at DESC').all(eventId) };
-  });
-
-  router.post('/api/v1/incidents', async (req) => {
-    const actor = requireAuth(req);
-    const eventId = await getEventIdFromReq(req);
-    const title = asString(req.body?.title, 'Title', { required: true, max: 140 });
-    const category = asString(req.body?.category, 'Category', { required: true, max: 60 });
-    const severity = asEnum(req.body?.severity || 'medium', 'Severity', INCIDENT_SEVERITIES);
-    const location = asString(req.body?.location, 'Location', { max: 120 });
-    const description = asString(req.body?.description, 'Description', { required: true, max: 1000 });
-    const id = newId();
-    const ts = nowIsoUtc();
-    await db.prepare(
-      `INSERT INTO incidents (id, event_id, title, category, severity, location, description, owner, status, reported_by, reported_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Command Centre', 'open', ?, ?, ?)`
-    ).run(id, eventId, title, category, severity, location, description, actor.fullName, ts, ts);
-    await logAudit({ eventId, actor, action: 'incident.created', entityType: 'incident', entityId: id, after: { title, severity, location } });
-    emitRealtime('incident.created', { id, title, severity, location }, { eventId });
-    return { status: 201, body: { id } };
-  });
-
-  router.patch('/api/v1/incidents/:id', async (req) => {
-    const actor = requireRoles(req, OPS_ROLES);
-    const eventId = await getEventIdFromReq(req);
-    const row = await db.prepare('SELECT * FROM incidents WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
-    if (!row) throw new HttpError(404, 'Incident not found');
-    const status = req.body?.status ? asEnum(req.body.status, 'Status', INCIDENT_STATUSES) : row.status;
-    const owner = asString(req.body?.owner, 'Owner', { max: 100 }) || row.owner;
-    await db.prepare('UPDATE incidents SET status = ?, owner = ?, updated_at = ? WHERE id = ?').run(status, owner, nowIsoUtc(), row.id);
-    await logAudit({ eventId, actor, action: 'incident.updated', entityType: 'incident', entityId: row.id, before: { status: row.status }, after: { status, owner } });
-    return { ok: true };
   });
 
   // Volunteers (standalone — Departments & Tasks removed per scope change)

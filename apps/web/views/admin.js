@@ -1,4 +1,4 @@
-import { api, exportUrl } from '../api.js?v=4';
+import { api, exportUrl } from '../api.js?v=5';
 import { esc, fmtIst, timeAgo, ADMIN_ROLES, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import {
@@ -22,7 +22,7 @@ import {
   corbelDonut,
   debounce,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=9';
+import { renderAdminOpsSection } from './admin-ops.js?v=10';
 import { renderRbacMatrix } from './admin-rbac.js?v=3';
 
 export const ADMIN_NAV = [
@@ -50,7 +50,6 @@ export const ADMIN_NAV = [
     items: [
       { id: 'volunteers', label: 'Volunteers', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'calendar' },
-      { id: 'incidents', label: 'Incidents & Alerts', icon: 'alert' },
       { id: 'announcements', label: 'Announcements', icon: 'bell' },
     ],
   },
@@ -94,10 +93,9 @@ async function renderOverview(el, ctx) {
 
   // Live readiness score out of 100 (weighted from real DB metrics)
   const score = Math.round(
-    checkedInPct * 30 +
-    ((d.teams?.allocated || 0) / Math.max(1, d.teams?.total || 0)) * 25 +
-    evalPct * 30 +
-    Math.max(0, 15 - (d.incidents?.critical_open || 0) * 5)
+    checkedInPct * 35 +
+    ((d.teams?.allocated || 0) / Math.max(1, d.teams?.total || 0)) * 30 +
+    evalPct * 35
   );
 
   // Update Corbel live odometer pill in header
@@ -190,7 +188,7 @@ async function renderOverview(el, ctx) {
           delta: score >= 60 ? '+On track' : 'In prep',
           title: 'Event Readiness Score',
           noteTitle: score >= 70 ? 'Ahead of schedule' : 'Check-in & judging in progress',
-          noteBody: `${d.teams?.allocated || 0}/${d.teams?.total || 0} teams allocated • ${d.incidents?.active || 0} active incident(s) • ${d.volunteers?.present || 0}/${d.volunteers?.total || 0} volunteers present.`,
+          noteBody: `${d.teams?.allocated || 0}/${d.teams?.total || 0} teams allocated • ${d.evaluations?.submitted_evals || 0} evaluation(s) submitted • ${d.volunteers?.present || 0}/${d.volunteers?.total || 0} volunteers present.`,
           actionLabel: 'Manage labs',
           actionNav: 'labs',
         })}
@@ -238,7 +236,7 @@ async function renderOverview(el, ctx) {
     <div class="kpi-grid">
       ${kpiCard({ label: 'Coordinator Coverage', value: `${d.coordinators?.labs_covered || 0}/${labs.total_labs || 0}`, meta: `${d.coordinators?.active_shifts || 0} active shift(s) • ${d.coordinators?.total_assignments || 0} assigned`, iconName: 'coord', tone: 'navy' })}
       ${kpiCard({ label: 'Teams Allocated', value: `${d.teams?.allocated || 0}/${d.teams?.total || 0}`, meta: `${d.teams?.submitted || 0} projects submitted`, iconName: 'teams' })}
-      ${kpiCard({ label: 'Active Incidents', value: d.incidents?.active || 0, meta: `${d.incidents?.critical_open || 0} critical open`, iconName: 'alert', tone: (d.incidents?.active || 0) > 0 ? 'red' : 'green' })}
+      ${kpiCard({ label: 'Evaluations Done', value: `${d.evaluations?.submitted_evals || 0}/${d.evaluations?.assigned_pairs || 0}`, meta: `${d.evaluations?.total_judges || 0} active judges`, iconName: 'eval', tone: 'green' })}
       ${kpiCard({ label: 'Volunteers Present', value: `${d.volunteers?.present || 0}/${d.volunteers?.total || 0}`, meta: 'Across active event shifts', iconName: 'users' })}
     </div>
 
@@ -883,12 +881,13 @@ async function renderCoordinators(el, ctx) {
   }));
 
   el.querySelector('#assign-coord-btn').addEventListener('click', () => {
+    const labCoords = coordinators.filter((c) => c.role_code === 'lab_coordinator');
     openModal({
       title: 'Assign Coordinator to Lab Shift',
       bodyHtml: `
         <form id="ca-form" class="form-grid">
-          <div class="field"><label for="ca-user">Coordinator *</label>
-            <select id="ca-user" class="select">${coordinators.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(c.email)})</option>`).join('')}</select>
+          <div class="field"><label for="ca-user">Lab Coordinator *</label>
+            <select id="ca-user" class="select">${labCoords.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(c.email)})</option>`).join('')}</select>
           </div>
           <div class="field"><label for="ca-lab">Lab *</label>
             <select id="ca-lab" class="select">${labs.map((l) => `<option value="${esc(l.id)}">${esc(l.code)} — ${esc(l.name)}</option>`).join('')}</select>

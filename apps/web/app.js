@@ -1,12 +1,12 @@
-import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=4';
+import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=5';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=37';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=16';
-import { renderCoordinatorPortal } from './views/coordinator.js?v=6';
-import { renderJudgePortal } from './views/judge.js?v=4';
-import { renderParticipantPortal } from './views/participant.js?v=5';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=38';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=17';
+import { renderCoordinatorPortal } from './views/coordinator.js?v=7';
+import { renderJudgePortal } from './views/judge.js?v=5';
+import { renderParticipantPortal } from './views/participant.js?v=6';
 
 const appEl = document.getElementById('app');
 
@@ -116,7 +116,6 @@ function startRealtime() {
   connectRealtime(
     (evName, payload) => {
       if (evName === 'announcement.published') toast(`Announcement: ${payload.title}`, 'info');
-      if (evName === 'incident.created') toast(`Incident reported: ${payload.title}`, 'warning');
       if (typeof state.refreshFn === 'function') state.refreshFn(evName, payload);
     },
     (status) => {
@@ -505,7 +504,6 @@ function getPrefetchQueueForUser(user) {
       '/api/v1/rubrics',
       '/api/v1/volunteers',
       '/api/v1/schedule',
-      '/api/v1/incidents',
       '/api/v1/announcements',
       '/api/v1/events',
     ];

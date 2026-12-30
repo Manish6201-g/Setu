@@ -1,4 +1,4 @@
-import { api } from '../api.js?v=4';
+import { api } from '../api.js?v=5';
 import { esc, fmtIst, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, toast } from '../components.js';
@@ -1260,7 +1260,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                   mono: 'V', bg: '#0284c7', name: 'Volunteers & Live Ops', role: 'Shift Attendance', tag: '24h Shift',
                   bullets: [
                     'Organised volunteer teams with clear reporting shifts and responsibilities',
-                    'Instant on-ground incident notes and timely event announcements',
+                    'Coordinator shift coverage and timely event announcements',
                     'Smooth coordination from morning check-in through final prize ceremony',
                   ],
                   chips: ['Shifts', 'Announcements', 'Support'],

@@ -1,4 +1,4 @@
-import { api } from '../api.js?v=4';
+import { api } from '../api.js?v=5';
 import { esc, fmtIst } from '../state.js';
 import { icon } from '../icons.js';
 import { badge } from '../components.js';

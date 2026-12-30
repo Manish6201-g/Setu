@@ -146,7 +146,6 @@ export function connectRealtime(onEvent, onStatus) {
       'coordinator.lab_assigned',
       'judge.lab_assigned',
       'evaluation.submitted',
-      'incident.created',
       'announcement.published',
     ];
     for (const name of eventNames) {

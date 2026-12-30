@@ -1,13 +1,12 @@
-import { api, exportUrl } from '../api.js?v=4';
+import { api, exportUrl } from '../api.js?v=5';
 import { esc, fmtIst, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, statusBadge, openModal, closeModal, toast } from '../components.js';
-import { setRbacFocusUser } from './admin-rbac.js?v=1';
+import { setRbacFocusUser } from './admin-rbac.js?v=3';
 
 export async function renderAdminOpsSection(el, section, user, ctx) {
   if (section === 'volunteers') return renderVolunteers(el, ctx);
   if (section === 'schedule') return renderSchedule(el, ctx);
-  if (section === 'incidents') return renderIncidents(el, ctx);
   if (section === 'announcements') return renderAnnouncements(el, ctx);
   if (section === 'reports') return renderReports(el);
   if (section === 'users') return renderUsers(el, user, ctx);
@@ -17,12 +16,48 @@ export async function renderAdminOpsSection(el, section, user, ctx) {
 }
 
 async function renderVolunteers(el, ctx) {
-  const { volunteers } = await api('/api/v1/volunteers');
+  const [{ coordinators }, { volunteers }] = await Promise.all([
+    api('/api/v1/coordinators'),
+    api('/api/v1/volunteers'),
+  ]);
+  const labCount = coordinators.filter((c) => c.role_code === 'lab_coordinator').length;
+  const checkinCount = coordinators.filter((c) => c.role_code === 'checkin_coordinator').length;
   el.innerHTML = `
     <div class="card">
       <div class="card-header">
-        <div><h2 class="card-title">Volunteers & Shifts (${volunteers.length})</h2><p class="card-subtitle">Emergency contacts visible only to authorised Admins</p></div>
-        <button type="button" class="btn btn-primary btn-sm" id="add-vol-btn">${icon('plus', 14)} Add Volunteer</button>
+        <div>
+          <h2 class="card-title">Coordinator Accounts (${coordinators.length})</h2>
+          <p class="card-subtitle">${labCount} Lab Coordinator(s) • ${checkinCount} Check-in Coordinator(s) • Linked live with Users &amp; Shifts</p>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-sm" id="vol-manage-shifts-btn">Manage Lab Shifts →</button>
+          <button type="button" class="btn btn-primary btn-sm" id="vol-open-users-btn">${icon('plus', 14)} Create Coordinator</button>
+        </div>
+      </div>
+      <div tabindex="0" role="region" aria-label="Coordinator accounts" class="table-wrapper">
+        <table class="data-table stack-mobile">
+          <thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Phone</th><th>Assignment</th><th>Status</th><th>Last Login (IST)</th></tr></thead>
+          <tbody>
+            ${coordinators.length ? coordinators.map((c) => `
+              <tr>
+                <th scope="row">${esc(c.full_name)}</th>
+                <td data-label="Role">${badge(roleLabel(c.role_code), c.role_code === 'checkin_coordinator' ? 'indigo' : 'blue')}</td>
+                <td data-label="Email">${esc(c.email)}</td>
+                <td data-label="Phone" class="mono">${esc(c.phone || '—')}</td>
+                <td data-label="Assignment">${c.role_code === 'checkin_coordinator' ? badge('Check-in Desk', 'slate') : `${c.assignment_count || 0} lab shift(s)`}</td>
+                <td data-label="Status">${c.is_active ? badge('Active', 'green') : badge('Disabled', 'red')}</td>
+                <td data-label="Last Login" class="mono">${c.last_login_at ? esc(fmtIst(c.last_login_at)) : 'Never'}</td>
+              </tr>
+            `).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px">No coordinator accounts created yet. Create a Lab or Check-in Coordinator from Users &amp; Roles.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div><h2 class="card-title">Additional Ground Volunteers (${volunteers.length})</h2><p class="card-subtitle">Emergency contacts visible only to authorised Admins</p></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="add-vol-btn">${icon('plus', 14)} Add Volunteer</button>
       </div>
       <div tabindex="0" role="region" aria-label="Volunteers" class="table-wrapper">
         <table class="data-table stack-mobile">
@@ -48,6 +83,8 @@ async function renderVolunteers(el, ctx) {
       </div>
     </div>
   `;
+  el.querySelector('#vol-manage-shifts-btn')?.addEventListener('click', () => ctx.navigate('coordinators'));
+  el.querySelector('#vol-open-users-btn')?.addEventListener('click', () => ctx.navigate('users'));
   el.querySelectorAll('[data-vol-att]').forEach((s) => s.addEventListener('change', async () => {
     try {
       await api(`/api/v1/volunteers/${s.dataset.volAtt}`, { method: 'PATCH', body: { attendanceStatus: s.value } });
@@ -148,73 +185,6 @@ async function renderSchedule(el, ctx) {
             });
             closeModal();
             toast('Schedule updated', 'success');
-            ctx.refresh();
-          } catch (err) { toast(err.message, 'error'); }
-        });
-      },
-    });
-  });
-}
-
-async function renderIncidents(el, ctx) {
-  const { incidents } = await api('/api/v1/incidents');
-  el.innerHTML = `
-    <div class="card">
-      <div class="card-header">
-        <div><h2 class="card-title">Incidents & Escalations</h2><p class="card-subtitle">Live event-day support tracking</p></div>
-        <button type="button" class="btn btn-primary btn-sm" id="add-inc-btn">${icon('plus', 14)} Report Incident</button>
-      </div>
-      <div tabindex="0" role="region" aria-label="Incidents" class="table-wrapper">
-        <table class="data-table stack-mobile">
-          <thead><tr><th>Incident</th><th>Category</th><th>Severity</th><th>Location</th><th>Owner</th><th>Status</th><th>Update</th></tr></thead>
-          <tbody>
-            ${incidents.map((i) => `
-              <tr>
-                <th scope="row" style="white-space:normal;max-width:260px">${esc(i.title)}<div style="font-weight:400;font-size:11.5px;color:var(--text-muted)">${esc(i.description)}</div></th>
-                <td data-label="Category">${badge(i.category, 'slate')}</td>
-                <td data-label="Severity">${statusBadge(i.severity)}</td>
-                <td data-label="Location">${esc(i.location || '—')}</td>
-                <td data-label="Owner">${esc(i.owner || '—')}</td>
-                <td data-label="Status">${statusBadge(i.status)}</td>
-                <td data-label="Update">
-                  <select class="select" style="width:auto;min-height:30px;font-size:12px" data-inc-st="${esc(i.id)}">
-                    ${['open', 'investigating', 'escalated', 'resolved', 'closed'].map((s) => `<option ${i.status === s ? 'selected' : ''}>${s}</option>`).join('')}
-                  </select>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-  el.querySelectorAll('[data-inc-st]').forEach((s) => s.addEventListener('change', async () => {
-    try {
-      await api(`/api/v1/incidents/${s.dataset.incSt}`, { method: 'PATCH', body: { status: s.value } });
-      toast(`Incident marked ${s.value}`, 'success');
-      ctx.refresh();
-    } catch (err) { toast(err.message, 'error'); }
-  }));
-  el.querySelector('#add-inc-btn').addEventListener('click', () => {
-    openModal({
-      title: 'Report Incident',
-      bodyHtml: `
-        <form id="incf" class="form-grid">
-          <div class="field" style="grid-column:1/-1"><label for="ic-t">Title *</label><input id="ic-t" class="input" required /></div>
-          <div class="field"><label for="ic-c">Category</label><select id="ic-c" class="select"><option>Network</option><option>Power</option><option>Medical</option><option>Security</option><option>Logistics</option><option>Other</option></select></div>
-          <div class="field"><label for="ic-s">Severity</label><select id="ic-s" class="select"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select></div>
-          <div class="field" style="grid-column:1/-1"><label for="ic-l">Location</label><input id="ic-l" class="input" placeholder="e.g., LAB-04" /></div>
-          <div class="field" style="grid-column:1/-1"><label for="ic-d">Description *</label><textarea id="ic-d" class="textarea" required></textarea></div>
-        </form>
-      `,
-      footerHtml: `<button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" form="incf" class="btn btn-danger">Report</button>`,
-      onMount(d) {
-        d.querySelector('#incf').addEventListener('submit', async (e) => {
-          e.preventDefault();
-          try {
-            await api('/api/v1/incidents', { method: 'POST', body: { title: d.querySelector('#ic-t').value.trim(), category: d.querySelector('#ic-c').value, severity: d.querySelector('#ic-s').value, location: d.querySelector('#ic-l').value.trim(), description: d.querySelector('#ic-d').value.trim() } });
-            closeModal();
-            toast('Incident reported', 'warning');
             ctx.refresh();
           } catch (err) { toast(err.message, 'error'); }
         });

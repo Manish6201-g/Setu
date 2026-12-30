@@ -83,13 +83,11 @@ export const PERMISSION_MODULES = [
   {
     id: 'operations',
     title: 'Operations & People',
-    desc: 'Volunteers, schedule timeline, incidents and live announcements',
+    desc: 'Coordinator & volunteer roster, schedule timeline, and live announcements',
     permissions: [
       { key: 'volunteers.view', label: 'View Volunteers', desc: 'Inspect volunteer groups and shift coverage' },
       { key: 'volunteers.manage', label: 'Manage Volunteers', desc: 'Add volunteers and update shift attendance' },
       { key: 'schedule.manage', label: 'Manage Schedule', desc: 'Create or edit hackathon timeline events' },
-      { key: 'incidents.view', label: 'View Incidents', desc: 'Monitor reported support and safety incidents' },
-      { key: 'incidents.manage', label: 'Resolve Incidents', desc: 'Create, assign and resolve operational incidents' },
       { key: 'announcements.manage', label: 'Publish Announcements', desc: 'Send targeted broadcasts to event roles' },
     ],
   },
@@ -120,7 +118,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'participants.view', 'teams.view', 'checkin.access', 'checkin.scan', 'labs.view', 'labs.allocate',
   ],
   lab_coordinator: [
-    'labs.view', 'movement.view', 'movement.record', 'incidents.view',
+    'labs.view', 'movement.view', 'movement.record',
   ],
   judge: [
     'evaluations.score', 'teams.view',

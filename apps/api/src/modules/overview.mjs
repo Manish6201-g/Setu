@@ -206,7 +206,6 @@ export function registerOverviewRoutes(router) {
         labStats,
         coordStats,
         evalStats,
-        incStats,
         volStats,
         labs,
         recentMovements,
@@ -251,13 +250,6 @@ export function registerOverviewRoutes(router) {
             (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'draft') AS draft_evals,
             (SELECT COUNT(*) FROM judges WHERE event_id = ?) AS total_judges
         `).get(eventId, eventId, eventId, eventId),
-        db.prepare(`
-          SELECT
-            COUNT(*) AS total,
-            SUM(CASE WHEN status IN ('open', 'investigating', 'escalated') THEN 1 ELSE 0 END) AS active,
-            SUM(CASE WHEN severity = 'critical' AND status NOT IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS critical_open
-          FROM incidents WHERE event_id = ?
-        `).get(eventId),
         db.prepare(`
           SELECT
             COUNT(*) AS total,
@@ -316,7 +308,6 @@ export function registerOverviewRoutes(router) {
         labs: labStats,
         coordinators: coordStats,
         evaluations: evalStats,
-        incidents: incStats,
         volunteers: volStats,
         labBreakdown: labs,
         recentMovements,
