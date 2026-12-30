@@ -2,7 +2,7 @@ import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, dis
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=38';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=39';
 import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=17';
 import { renderCoordinatorPortal } from './views/coordinator.js?v=7';
 import { renderJudgePortal } from './views/judge.js?v=5';

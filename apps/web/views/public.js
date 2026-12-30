@@ -354,7 +354,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const hlSection = root.querySelector('#highlights');
   const tiltCard = root.querySelector('[data-fd-tilt]');
   const bottomDock = root.querySelector('[data-fd-dock]');
-  const gooBlur = root.querySelector('#fd-goo-blur');
   const revealSpacer = root.querySelector('[data-reveal-spacer]');
   const darkCurtain = root.querySelector('[data-fd-curtain]');
   const curtainMarquee = root.querySelector('[data-curtain-marquee]');
@@ -643,12 +642,6 @@ function mountLandingInteractions(root, { onOpenLogin }) {
         if (exposed > 0.015) curtainM3d.wake();
       }
       if (bottomDock) bottomDock.classList.remove('is-dimmed');
-    }
-
-    // D2. Dynamic liquid gooey SVG blur morph on dock responding to scroll velocity
-    if (gooBlur && !reduced) {
-      const blur = Math.min(10.5, 8.0 + Math.abs(velocity) * 0.08);
-      gooBlur.setAttribute('stdDeviation', blur.toFixed(2));
     }
 
     // E. Dock active section spy
@@ -978,17 +971,6 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 
   container.innerHTML = `
     <div class="fd-landing hl-armed" id="top">
-      <!-- Real SVG Liquid Gooey Filter (exact floo.design thick wet liquid necks!) -->
-      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-        <defs>
-          <filter id="fd-goo">
-            <feGaussianBlur id="fd-goo-blur" in="SourceGraphic" stdDeviation="8" result="blur" />
-            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="goo" />
-            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-          </filter>
-        </defs>
-      </svg>
-
       <!-- Razor-thin live scroll progress indicator -->
       <div class="fd-scroll-prog" aria-hidden="true"><i data-scroll-prog></i></div>
 
@@ -1385,26 +1367,19 @@ export function renderPublicLanding(container, { onOpenLogin }) {
         </div>
       </section>
 
-      <!-- 10. REAL LIQUID GOOEY BOTTOM PILL DOCK (SVG feGaussianBlur + feColorMatrix!) -->
+      <!-- 10. SLEEK FLOATING CAPSULE DOCK -->
       <nav class="fd-dock-wrap" data-fd-dock aria-label="Floating navigation">
-        <div class="fd-dock-goo" aria-hidden="true">
-          <span class="fd-blob is-logo"></span>
-          <span class="fd-blob is-nav"></span>
-          <span class="fd-blob is-cta"></span>
-        </div>
         <div class="fd-dock-content">
           <button type="button" class="fd-dock-logo" data-dock-top aria-label="Back to top">
-            <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" loading="lazy" decoding="async" alt="" />
+            <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" loading="lazy" decoding="async" alt="SHASTRA" />
           </button>
           <div class="fd-dock-links">
             <a href="#tracks" data-dock-link="tracks">Tracks</a>
-            <span aria-hidden="true">|</span>
             <a href="#process" data-dock-link="process">Process</a>
-            <span aria-hidden="true">|</span>
             <a href="#schedule" data-dock-link="schedule">Schedule</a>
           </div>
-          <button type="button" class="fd-dock-cta fd-sheen" data-open-login>
-            ${icon('login', 13)} Sign In
+          <button type="button" class="fd-dock-cta" data-open-login>
+            ${icon('login', 13)} <span>Sign In</span>
           </button>
         </div>
       </nav>
