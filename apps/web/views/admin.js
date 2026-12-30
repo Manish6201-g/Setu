@@ -1,4 +1,4 @@
-import { api, exportUrl } from '../api.js';
+import { api, exportUrl } from '../api.js?v=3';
 import { esc, fmtIst, timeAgo, ADMIN_ROLES, OFFICIAL_TRACKS } from '../state.js';
 import { icon } from '../icons.js';
 import {
@@ -22,8 +22,8 @@ import {
   corbelDonut,
   debounce,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=6';
-import { renderRbacMatrix } from './admin-rbac.js?v=1';
+import { renderAdminOpsSection } from './admin-ops.js?v=7';
+import { renderRbacMatrix } from './admin-rbac.js?v=2';
 
 export const ADMIN_NAV = [
   {

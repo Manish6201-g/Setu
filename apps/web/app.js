@@ -1,12 +1,12 @@
-import { api, connectRealtime, disconnectRealtime } from './api.js?v=2';
+import { api, clearApiCache, prefetchGet, setApiCacheOwner, connectRealtime, disconnectRealtime } from './api.js?v=3';
 import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './state.js';
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
-import { renderPublicLanding, renderLoginPage } from './views/public.js?v=34';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=13';
-import { renderCoordinatorPortal } from './views/coordinator.js?v=4';
-import { renderJudgePortal } from './views/judge.js?v=2';
-import { renderParticipantPortal } from './views/participant.js?v=3';
+import { renderPublicLanding, renderLoginPage } from './views/public.js?v=35';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=14';
+import { renderCoordinatorPortal } from './views/coordinator.js?v=5';
+import { renderJudgePortal } from './views/judge.js?v=3';
+import { renderParticipantPortal } from './views/participant.js?v=4';
 
 const appEl = document.getElementById('app');
 
@@ -415,7 +415,10 @@ async function renderApp() {
   });
 
   appEl.querySelector('#dock-logout-btn').addEventListener('click', async () => {
+    cancelPrefetch();
     try { await api('/api/v1/auth/logout', { method: 'POST' }); } catch {}
+    clearApiCache();
+    setApiCacheOwner(null);
     localStorage.removeItem('sc_has_session');
     disconnectRealtime();
     state.user = null;
@@ -431,11 +434,14 @@ async function renderApp() {
     if (odo) odo.textContent = label;
   };
 
-  const renderSection = async () => {
-    contentEl.innerHTML = skeletonDashboard();
+  const renderSection = async ({ forceFresh = false } = {}) => {
+    if (forceFresh) clearApiCache();
+    const skTimer = setTimeout(() => {
+      contentEl.innerHTML = skeletonDashboard();
+    }, 90);
     try {
       const ctx = {
-        refresh: renderSection,
+        refresh: () => renderSection({ forceFresh: false }),
         navigate: (sec) => { state.section = sec; renderApp(); },
         setLiveBadge,
       };
@@ -448,24 +454,103 @@ async function renderApp() {
       } else {
         await renderParticipantPortal(contentEl, state.section, user, ctx);
       }
+      clearTimeout(skTimer);
     } catch (err) {
+      clearTimeout(skTimer);
       contentEl.innerHTML = `<div class="alert alert-red">${icon('alert', 18)}<div><strong>Unable to load view:</strong> ${esc(err.message)}</div></div>`;
     }
   };
 
   state.refreshFn = renderSection;
-  appEl.querySelector('#topbar-refresh-btn').addEventListener('click', renderSection);
+  appEl.querySelector('#topbar-refresh-btn').addEventListener('click', () => renderSection({ forceFresh: true }));
   await renderSection();
+}
+
+let prefetchRunToken = 0;
+
+function cancelPrefetch() {
+  prefetchRunToken += 1;
+}
+
+function getPrefetchQueueForUser(user) {
+  if (!user) return [];
+  const role = user.role;
+  const perms = new Set(Array.isArray(user.permissions) ? user.permissions : []);
+  const has = (p) => role === 'super_admin' || perms.has(p);
+
+  if (ADMIN_ROLES.has(role)) {
+    const queue = [
+      '/api/v1/overview',
+      '/api/v1/teams',
+      '/api/v1/labs',
+      '/api/v1/participants',
+      '/api/v1/lab-allocations/history',
+      '/api/v1/coordinator-assignments',
+      '/api/v1/coordinators',
+      '/api/v1/movements',
+      '/api/v1/judges',
+      '/api/v1/evaluations',
+      '/api/v1/rubrics',
+      '/api/v1/volunteers',
+      '/api/v1/schedule',
+      '/api/v1/incidents',
+      '/api/v1/announcements',
+      '/api/v1/events',
+    ];
+    if (has('users.view')) queue.push('/api/v1/users');
+    if (has('audit.view')) queue.push('/api/v1/audit-logs');
+    if (role === 'super_admin') queue.push('/api/v1/rbac');
+    return queue;
+  }
+  if (role === 'checkin_coordinator') {
+    return ['/api/v1/teams', '/api/v1/labs', '/api/v1/participants', '/api/v1/lab-allocations/history'];
+  }
+  if (role === 'lab_coordinator') {
+    return ['/api/v1/my/coordinator'];
+  }
+  if (role === 'judge') {
+    return ['/api/v1/my/judge', '/api/v1/rubrics'];
+  }
+  return ['/api/v1/my/venue'];
+}
+
+function scheduleRolePrefetch(user) {
+  cancelPrefetch();
+  const token = prefetchRunToken;
+  const queue = getPrefetchQueueForUser(user);
+  if (!queue.length) return;
+
+  const startWarm = async () => {
+    for (const path of queue) {
+      if (token !== prefetchRunToken || !state.user || state.route !== 'portal') return;
+      if (document.visibilityState === 'hidden') return;
+      await prefetchGet(path);
+      if (token !== prefetchRunToken) return;
+      await new Promise((r) => setTimeout(r, 220));
+    }
+  };
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => {
+      if (token === prefetchRunToken) startWarm();
+    }, { timeout: 1500 });
+  } else {
+    setTimeout(() => {
+      if (token === prefetchRunToken) startWarm();
+    }, 650);
+  }
 }
 
 function handleLoggedIn(user) {
   localStorage.setItem('sc_has_session', '1');
+  setApiCacheOwner(user?.id);
   state.user = user;
   state.portal = defaultPortalForRole(user.role);
   state.section = state.user.role === 'checkin_coordinator' ? 'checkin' : 'overview';
   state.route = 'portal';
   startRealtime();
   renderApp();
+  scheduleRolePrefetch(user);
 }
 
 (async function boot() {
@@ -482,6 +567,8 @@ function handleLoggedIn(user) {
         return;
       }
     } catch {
+      clearApiCache();
+      setApiCacheOwner(null);
       localStorage.removeItem('sc_has_session');
     }
   }
