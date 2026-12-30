@@ -8,21 +8,35 @@ import { cacheGet, cacheSet, cacheInvalidatePrefix } from '../cache.mjs';
 import { requirePermission } from '../rbac.mjs';
 
 export function registerOverviewRoutes(router) {
-  // Singleflight in-flight map + stale-while-revalidate snapshot prevents cache stampedes at 1,000+ users!
+  // Singleflight in-flight maps + stale-while-revalidate snapshot prevent cache stampedes
   const publicInFlight = new Map();
   const publicStale = new Map();
+  const overviewInFlight = new Map();
 
   async function loadPublicEventPayload(requested, req) {
     const eventId = await getEventIdFromReq(req);
     if (!eventId) return { event: null, schedule: [], stats: {} };
 
-    const event = await db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId);
-    const schedule = await db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId);
-    const announcements = await db.prepare(`SELECT id, title, message, priority, created_at FROM announcements WHERE event_id = ? AND audience IN ('all', 'participants') ORDER BY created_at DESC LIMIT 6`).all(eventId);
-    const teamsCount = (await db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId)).c;
-    const labsCount = (await db.prepare(`SELECT COUNT(*) AS c FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).c;
-    const seatsTotal = (await db.prepare(`SELECT COALESCE(SUM(seat_capacity), 0) AS s FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId)).s;
-    const settingRows = await db.prepare(`SELECT key, value FROM event_settings WHERE event_id = ? AND key IN ('ui_theme', 'ui_palette')`).all(eventId);
+    const [
+      event,
+      schedule,
+      announcements,
+      teamsRow,
+      labsRow,
+      seatsRow,
+      settingRows,
+    ] = await Promise.all([
+      db.prepare('SELECT id, code, name, theme, organiser, venue, starts_at, ends_at, status FROM events WHERE id = ?').get(eventId),
+      db.prepare('SELECT id, title, category, venue, day_label, starts_at, ends_at, description FROM schedule_items WHERE event_id = ? ORDER BY starts_at ASC').all(eventId),
+      db.prepare(`SELECT id, title, message, priority, created_at FROM announcements WHERE event_id = ? AND audience IN ('all', 'participants') ORDER BY created_at DESC LIMIT 6`).all(eventId),
+      db.prepare('SELECT COUNT(*) AS c FROM teams WHERE event_id = ?').get(eventId),
+      db.prepare(`SELECT COUNT(*) AS c FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId),
+      db.prepare(`SELECT COALESCE(SUM(seat_capacity), 0) AS s FROM labs WHERE event_id = ? AND status = 'active'`).get(eventId),
+      db.prepare(`SELECT key, value FROM event_settings WHERE event_id = ? AND key IN ('ui_theme', 'ui_palette')`).all(eventId),
+    ]);
+    const teamsCount = teamsRow?.c ?? 0;
+    const labsCount = labsRow?.c ?? 0;
+    const seatsTotal = seatsRow?.s ?? 0;
     const settingsMap = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
     const appearance = {
       theme: settingsMap.ui_theme === 'dark' ? 'dark' : 'light',
@@ -152,6 +166,7 @@ export function registerOverviewRoutes(router) {
       name, theme, venue, status, ev.id
     );
     cacheInvalidatePrefix('public:');
+    cacheInvalidatePrefix('overview:');
     publicStale.clear();
     await logAudit({
       eventId: ev.id,
@@ -165,135 +180,156 @@ export function registerOverviewRoutes(router) {
   });
 
   // Command Centre live DB-backed overview metrics (Admin & Leadership)
+  // Short 10s cache + singleflight + parallel Promise.all queries cuts cross-region latency sharply
   router.get('/api/v1/overview', async (req) => {
     requireRoles(req, ADMIN_ROLES);
     const eventId = await getEventIdFromReq(req);
     if (!eventId) throw new HttpError(404, 'No active event');
 
-    const event = await db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
-    const pStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) AS verified,
-        SUM(CASE WHEN checked_in = 1 THEN 1 ELSE 0 END) AS checked_in,
-        SUM(CASE WHEN movement_state = 'IN' THEN 1 ELSE 0 END) AS inside_lab,
-        SUM(CASE WHEN movement_state = 'OUT' THEN 1 ELSE 0 END) AS outside_lab
-      FROM participants WHERE event_id = ?
-    `).get(eventId);
+    const cacheKey = `overview:${eventId}`;
+    const hit = cacheGet(cacheKey);
+    if (hit) {
+      return { ...hit, connectedClients: getConnectedCount() };
+    }
+    if (overviewInFlight.has(cacheKey)) {
+      const data = await overviewInFlight.get(cacheKey);
+      return { ...data, connectedClients: getConnectedCount() };
+    }
 
-    const tStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN submission_status = 'submitted' THEN 1 ELSE 0 END) AS submitted
-      FROM teams WHERE event_id = ?
-    `).get(eventId);
+    const loadOverview = async () => {
+      const longOutThreshold = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+      const [
+        event,
+        pStats,
+        tStats,
+        allocatedRow,
+        labStats,
+        coordStats,
+        evalStats,
+        incStats,
+        volStats,
+        labs,
+        recentMovements,
+        longOutAlerts,
+        recentAudit,
+      ] = await Promise.all([
+        db.prepare('SELECT * FROM events WHERE id = ?').get(eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) AS verified,
+            SUM(CASE WHEN checked_in = 1 THEN 1 ELSE 0 END) AS checked_in,
+            SUM(CASE WHEN movement_state = 'IN' THEN 1 ELSE 0 END) AS inside_lab,
+            SUM(CASE WHEN movement_state = 'OUT' THEN 1 ELSE 0 END) AS outside_lab
+          FROM participants WHERE event_id = ?
+        `).get(eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN submission_status = 'submitted' THEN 1 ELSE 0 END) AS submitted
+          FROM teams WHERE event_id = ?
+        `).get(eventId),
+        db.prepare(`SELECT COUNT(*) AS c FROM lab_allocations WHERE event_id = ? AND is_active = 1`).get(eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total_labs,
+            COALESCE(SUM(seat_capacity), 0) AS total_seats,
+            COALESCE((SELECT SUM(seats_used) FROM lab_allocations WHERE event_id = ? AND is_active = 1), 0) AS allocated_seats
+          FROM labs WHERE event_id = ? AND status = 'active'
+        `).get(eventId, eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total_assignments,
+            SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_shifts,
+            COUNT(DISTINCT lab_id) AS labs_covered
+          FROM coordinator_lab_assignments WHERE event_id = ? AND status != 'cancelled'
+        `).get(eventId),
+        db.prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM judge_team_assignments WHERE event_id = ?) AS assigned_pairs,
+            (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'submitted') AS submitted_evals,
+            (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'draft') AS draft_evals,
+            (SELECT COUNT(*) FROM judges WHERE event_id = ?) AS total_judges
+        `).get(eventId, eventId, eventId, eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN status IN ('open', 'investigating', 'escalated') THEN 1 ELSE 0 END) AS active,
+            SUM(CASE WHEN severity = 'critical' AND status NOT IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS critical_open
+          FROM incidents WHERE event_id = ?
+        `).get(eventId),
+        db.prepare(`
+          SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN attendance_status = 'present' THEN 1 ELSE 0 END) AS present
+          FROM volunteers WHERE event_id = ?
+        `).get(eventId),
+        db.prepare(`
+          SELECT l.id, l.code, l.name, l.building, l.floor, l.seat_capacity, l.status,
+            COALESCE((SELECT SUM(la.seats_used) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS allocated_seats,
+            COALESCE((SELECT COUNT(*) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS teams_count,
+            COALESCE((
+              SELECT COUNT(DISTINCT tm.participant_id)
+              FROM lab_allocations la
+              JOIN team_members tm ON tm.team_id = la.team_id AND tm.is_active = 1
+              JOIN participants p ON p.id = tm.participant_id
+              WHERE la.lab_id = l.id AND la.is_active = 1 AND p.movement_state = 'IN'
+            ), 0) AS in_count,
+            COALESCE((
+              SELECT COUNT(DISTINCT tm.participant_id)
+              FROM lab_allocations la
+              JOIN team_members tm ON tm.team_id = la.team_id AND tm.is_active = 1
+              JOIN participants p ON p.id = tm.participant_id
+              WHERE la.lab_id = l.id AND la.is_active = 1 AND p.movement_state = 'OUT'
+            ), 0) AS out_count
+          FROM labs l WHERE l.event_id = ? ORDER BY l.code ASC
+        `).all(eventId),
+        db.prepare(`
+          SELECT m.*, p.full_name AS participant_name, p.registration_code, t.name AS team_name, l.code AS lab_code
+          FROM movement_logs m
+          JOIN participants p ON p.id = m.participant_id
+          JOIN teams t ON t.id = m.team_id
+          JOIN labs l ON l.id = m.lab_id
+          WHERE m.event_id = ?
+          ORDER BY m.recorded_at DESC LIMIT 12
+        `).all(eventId),
+        db.prepare(`
+          SELECT p.id, p.full_name, p.registration_code, p.last_movement_at, t.name AS team_name, l.code AS lab_code
+          FROM participants p
+          JOIN team_members tm ON tm.participant_id = p.id AND tm.is_active = 1
+          JOIN teams t ON t.id = tm.team_id
+          LEFT JOIN lab_allocations la ON la.team_id = t.id AND la.is_active = 1
+          LEFT JOIN labs l ON l.id = la.lab_id
+          WHERE p.event_id = ? AND p.movement_state = 'OUT' AND p.last_movement_at < ?
+          ORDER BY p.last_movement_at ASC LIMIT 20
+        `).all(eventId, longOutThreshold),
+        db.prepare(`
+          SELECT id, actor_name, actor_role, action, entity_type, reason, recorded_at
+          FROM audit_logs WHERE event_id = ? ORDER BY recorded_at DESC LIMIT 10
+        `).all(eventId),
+      ]);
 
-    const allocatedTeams = (await db.prepare(`SELECT COUNT(*) AS c FROM lab_allocations WHERE event_id = ? AND is_active = 1`).get(eventId)).c;
-
-    const labStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total_labs,
-        COALESCE(SUM(seat_capacity), 0) AS total_seats,
-        COALESCE((SELECT SUM(seats_used) FROM lab_allocations WHERE event_id = ? AND is_active = 1), 0) AS allocated_seats
-      FROM labs WHERE event_id = ? AND status = 'active'
-    `).get(eventId, eventId);
-
-    const coordStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total_assignments,
-        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_shifts,
-        COUNT(DISTINCT lab_id) AS labs_covered
-      FROM coordinator_lab_assignments WHERE event_id = ? AND status != 'cancelled'
-    `).get(eventId);
-
-    const evalStats = await db.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM judge_team_assignments WHERE event_id = ?) AS assigned_pairs,
-        (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'submitted') AS submitted_evals,
-        (SELECT COUNT(*) FROM evaluations WHERE event_id = ? AND status = 'draft') AS draft_evals,
-        (SELECT COUNT(*) FROM judges WHERE event_id = ?) AS total_judges
-    `).get(eventId, eventId, eventId, eventId);
-
-    const incStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN status IN ('open', 'investigating', 'escalated') THEN 1 ELSE 0 END) AS active,
-        SUM(CASE WHEN severity = 'critical' AND status NOT IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS critical_open
-      FROM incidents WHERE event_id = ?
-    `).get(eventId);
-
-    const volStats = await db.prepare(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN attendance_status = 'present' THEN 1 ELSE 0 END) AS present
-      FROM volunteers WHERE event_id = ?
-    `).get(eventId);
-
-    // Lab occupancy breakdown (live derived from participants + active team allocations)
-    const labs = await db.prepare(`
-      SELECT l.id, l.code, l.name, l.building, l.floor, l.seat_capacity, l.status,
-        COALESCE((SELECT SUM(la.seats_used) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS allocated_seats,
-        COALESCE((SELECT COUNT(*) FROM lab_allocations la WHERE la.lab_id = l.id AND la.is_active = 1), 0) AS teams_count,
-        COALESCE((
-          SELECT COUNT(DISTINCT tm.participant_id)
-          FROM lab_allocations la
-          JOIN team_members tm ON tm.team_id = la.team_id AND tm.is_active = 1
-          JOIN participants p ON p.id = tm.participant_id
-          WHERE la.lab_id = l.id AND la.is_active = 1 AND p.movement_state = 'IN'
-        ), 0) AS in_count,
-        COALESCE((
-          SELECT COUNT(DISTINCT tm.participant_id)
-          FROM lab_allocations la
-          JOIN team_members tm ON tm.team_id = la.team_id AND tm.is_active = 1
-          JOIN participants p ON p.id = tm.participant_id
-          WHERE la.lab_id = l.id AND la.is_active = 1 AND p.movement_state = 'OUT'
-        ), 0) AS out_count
-      FROM labs l WHERE l.event_id = ? ORDER BY l.code ASC
-    `).all(eventId);
-
-    // Recent movement logs
-    const recentMovements = await db.prepare(`
-      SELECT m.*, p.full_name AS participant_name, p.registration_code, t.name AS team_name, l.code AS lab_code
-      FROM movement_logs m
-      JOIN participants p ON p.id = m.participant_id
-      JOIN teams t ON t.id = m.team_id
-      JOIN labs l ON l.id = m.lab_id
-      WHERE m.event_id = ?
-      ORDER BY m.recorded_at DESC LIMIT 12
-    `).all(eventId);
-
-    // Flagged long-duration OUT (> 45 mins)
-    const longOutThreshold = new Date(Date.now() - 45 * 60 * 1000).toISOString();
-    const longOutAlerts = await db.prepare(`
-      SELECT p.id, p.full_name, p.registration_code, p.last_movement_at, t.name AS team_name, l.code AS lab_code
-      FROM participants p
-      JOIN team_members tm ON tm.participant_id = p.id AND tm.is_active = 1
-      JOIN teams t ON t.id = tm.team_id
-      LEFT JOIN lab_allocations la ON la.team_id = t.id AND la.is_active = 1
-      LEFT JOIN labs l ON l.id = la.lab_id
-      WHERE p.event_id = ? AND p.movement_state = 'OUT' AND p.last_movement_at < ?
-      ORDER BY p.last_movement_at ASC LIMIT 20
-    `).all(eventId, longOutThreshold);
-
-    const recentAudit = await db.prepare(`
-      SELECT id, actor_name, actor_role, action, entity_type, reason, recorded_at
-      FROM audit_logs WHERE event_id = ? ORDER BY recorded_at DESC LIMIT 10
-    `).all(eventId);
-
-    return {
-      event,
-      connectedClients: getConnectedCount(),
-      participants: pStats,
-      teams: { ...tStats, allocated: allocatedTeams },
-      labs: labStats,
-      coordinators: coordStats,
-      evaluations: evalStats,
-      incidents: incStats,
-      volunteers: volStats,
-      labBreakdown: labs,
-      recentMovements,
-      longOutAlerts,
-      recentAudit,
+      const payload = {
+        event,
+        participants: pStats,
+        teams: { ...tStats, allocated: allocatedRow?.c ?? 0 },
+        labs: labStats,
+        coordinators: coordStats,
+        evaluations: evalStats,
+        incidents: incStats,
+        volunteers: volStats,
+        labBreakdown: labs,
+        recentMovements,
+        longOutAlerts,
+        recentAudit,
+      };
+      cacheSet(cacheKey, payload, 10_000);
+      return payload;
     };
+
+    const p = loadOverview().finally(() => overviewInFlight.delete(cacheKey));
+    overviewInFlight.set(cacheKey, p);
+    const data = await p;
+    return { ...data, connectedClients: getConnectedCount() };
   });
 }

@@ -20,9 +20,19 @@ export function cacheSet(key, value, ttlMs = 30_000) {
   return value;
 }
 
+export function cacheDelete(key) {
+  store.delete(key);
+}
+
 export function cacheInvalidatePrefix(prefix) {
   for (const key of store.keys()) {
     if (key.startsWith(prefix)) store.delete(key);
+  }
+}
+
+export function cacheInvalidateMatching(predicate) {
+  for (const [key, entry] of store.entries()) {
+    if (predicate(key, entry.value)) store.delete(key);
   }
 }
 

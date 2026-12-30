@@ -21,7 +21,8 @@ if (dbDriver === 'postgres') {
   pgPool = new pg.Pool({
     connectionString: CONFIG.databaseUrl,
     max: Math.max(2, Math.min(20, CONFIG.pgPoolMax || 10)),
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: 120_000,
+    keepAlive: true,
     connectionTimeoutMillis: 10_000,
     statement_timeout: 10_000,
     query_timeout: 12_000,

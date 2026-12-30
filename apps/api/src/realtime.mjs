@@ -1,5 +1,6 @@
 import { nowIsoUtc, ADMIN_ROLES } from './config.mjs';
 import { getCoordinatorAssignments, getJudgeScope } from './security.mjs';
+import { cacheDelete, cacheInvalidatePrefix } from './cache.mjs';
 
 /**
  * Connected SSE clients. Every broadcast is strictly scoped by role and lab/team scope
@@ -72,6 +73,8 @@ function canReceive(client, eventName, payload, scope) {
 }
 
 export function emitRealtime(eventName, payload, scope = {}) {
+  if (scope.eventId) cacheDelete(`overview:${scope.eventId}`);
+  else cacheInvalidatePrefix('overview:');
   const wire = `event: ${eventName}\ndata: ${JSON.stringify({ ...payload, _at: nowIsoUtc() })}\n\n`;
   for (const client of clients) {
     if (!canReceive(client, eventName, payload, scope)) continue;

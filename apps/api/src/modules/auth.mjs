@@ -6,6 +6,7 @@ import {
   verifyPassword,
   createSession,
   revokeSession,
+  invalidateUserSessions,
   setSessionCookie,
   clearSessionCookie,
   requireAuth,
@@ -190,6 +191,7 @@ export function registerAuthRoutes(router) {
       nowIsoUtc(),
       target.id
     );
+    invalidateUserSessions(target.id);
     await logAudit({
       eventId,
       actor,

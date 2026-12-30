@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { CONFIG, nowIsoUtc, ADMIN_ROLES } from './config.mjs';
 import { db } from './db.mjs';
+import { cacheGet, cacheSet, cacheDelete, cacheInvalidateMatching } from './cache.mjs';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -89,7 +90,14 @@ export async function cleanupExpiredSessions() {
 
 export async function revokeSession(rawToken) {
   if (!rawToken) return;
-  await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+  const tokenHash = hashToken(rawToken);
+  cacheDelete(`session:${tokenHash}`);
+  await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+}
+
+export function invalidateUserSessions(userId) {
+  if (!userId) return;
+  cacheInvalidateMatching((key, value) => key.startsWith('session:') && value?.id === userId);
 }
 
 export function parseCookies(cookieHeader) {
@@ -118,6 +126,25 @@ export async function getAuthUser(req) {
   const rawToken = extractToken(req);
   if (!rawToken) return null;
   const tokenHash = hashToken(rawToken);
+  const cacheKey = `session:${tokenHash}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) {
+    if (cached.expiresAtMs <= Date.now()) {
+      cacheDelete(cacheKey);
+      await db.prepare('DELETE FROM sessions WHERE id = ?').run(cached.sessionId);
+      return null;
+    }
+    return {
+      id: cached.id,
+      email: cached.email,
+      fullName: cached.fullName,
+      phone: cached.phone,
+      role: cached.role,
+      mfaEnabled: cached.mfaEnabled,
+      sessionId: cached.sessionId,
+      rawToken,
+    };
+  }
   const row = await db
     .prepare(
       `SELECT s.id AS session_id, s.expires_at,
@@ -128,11 +155,12 @@ export async function getAuthUser(req) {
     )
     .get(tokenHash);
   if (!row || !row.is_active) return null;
-  if (new Date(row.expires_at).getTime() <= Date.now()) {
+  const expiresAtMs = new Date(row.expires_at).getTime();
+  if (expiresAtMs <= Date.now()) {
     await db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
     return null;
   }
-  return {
+  const entry = {
     id: row.id,
     email: row.email,
     fullName: row.full_name,
@@ -140,6 +168,17 @@ export async function getAuthUser(req) {
     role: row.role_code,
     mfaEnabled: Boolean(row.mfa_enabled),
     sessionId: row.session_id,
+    expiresAtMs,
+  };
+  cacheSet(cacheKey, entry, 15_000);
+  return {
+    id: entry.id,
+    email: entry.email,
+    fullName: entry.fullName,
+    phone: entry.phone,
+    role: entry.role,
+    mfaEnabled: entry.mfaEnabled,
+    sessionId: entry.sessionId,
     rawToken,
   };
 }
@@ -215,17 +254,15 @@ export async function getCoordinatorAssignments(userId, eventId) {
 export async function getJudgeScope(userId, eventId) {
   const judge = await db.prepare('SELECT * FROM judges WHERE event_id = ? AND user_id = ?').get(eventId, userId);
   if (!judge) return null;
-  const labs = (
-    await db
-      .prepare('SELECT lab_id FROM judge_lab_assignments WHERE event_id = ? AND judge_id = ?')
-      .all(eventId, judge.id)
-  ).map((r) => r.lab_id);
-  const teams = (
-    await db
-      .prepare('SELECT team_id FROM judge_team_assignments WHERE event_id = ? AND judge_id = ?')
-      .all(eventId, judge.id)
-  ).map((r) => r.team_id);
-  return { judge, labIds: new Set(labs), teamIds: new Set(teams) };
+  const [labRows, teamRows] = await Promise.all([
+    db.prepare('SELECT lab_id FROM judge_lab_assignments WHERE event_id = ? AND judge_id = ?').all(eventId, judge.id),
+    db.prepare('SELECT team_id FROM judge_team_assignments WHERE event_id = ? AND judge_id = ?').all(eventId, judge.id),
+  ]);
+  return {
+    judge,
+    labIds: new Set(labRows.map((r) => r.lab_id)),
+    teamIds: new Set(teamRows.map((r) => r.team_id)),
+  };
 }
 
 /**
