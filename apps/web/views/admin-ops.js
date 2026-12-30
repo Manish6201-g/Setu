@@ -263,7 +263,6 @@ async function renderUsers(el, currentUser, ctx) {
   const { users } = await api('/api/v1/users');
   const isSuper = currentUser?.role === 'super_admin';
   const roleOptions = (selected) => [
-    ...(isSuper ? [['super_admin', 'Super Admin']] : []),
     ['event_admin', 'Event Admin'],
     ['checkin_coordinator', 'Check-in Coordinator'],
     ['lab_coordinator', 'Lab Coordinator'],
@@ -292,7 +291,7 @@ async function renderUsers(el, currentUser, ctx) {
                 <td data-label="Last Login">${esc(fmtIst(u.last_login_at))}</td>
                 <td data-label="Actions">
                   <div class="row" style="gap:6px">
-                    ${isSuper || u.role_code !== 'super_admin' ? `<button type="button" class="btn btn-ghost btn-sm" data-manage-user="${esc(u.id)}">Manage</button>` : ''}
+                    ${u.role_code !== 'super_admin' ? `<button type="button" class="btn btn-ghost btn-sm" data-manage-user="${esc(u.id)}">Manage</button>` : badge('Locked', 'slate')}
                     ${isSuper && u.role_code !== 'super_admin' ? `<button type="button" class="btn btn-secondary btn-sm" data-user-perms="${esc(u.id)}">Permissions</button>` : ''}
                   </div>
                 </td>
