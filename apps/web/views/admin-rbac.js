@@ -327,7 +327,12 @@ export async function renderRbacMatrix(el, user, ctx) {
       })
     );
 
-    el.querySelector('#rbac-save-btn')?.addEventListener('click', async () => {
+    const saveBtn = el.querySelector('#rbac-save-btn');
+    const resetBtn = el.querySelector('#rbac-reset-btn');
+    saveBtn?.addEventListener('click', async () => {
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      if (resetBtn) resetBtn.disabled = true;
       try {
         if (mode === 'role') {
           await api(`/api/v1/rbac/roles/${encodeURIComponent(selectedRole)}`, {
@@ -348,10 +353,15 @@ export async function renderRbacMatrix(el, user, ctx) {
         draw();
       } catch (err) {
         toast(err.message, 'error');
+        saveBtn.disabled = false;
+        if (resetBtn) resetBtn.disabled = false;
       }
     });
 
-    el.querySelector('#rbac-reset-btn')?.addEventListener('click', async () => {
+    resetBtn?.addEventListener('click', async () => {
+      if (resetBtn.disabled) return;
+      resetBtn.disabled = true;
+      if (saveBtn) saveBtn.disabled = true;
       try {
         const res = await api('/api/v1/rbac/reset', {
           method: 'POST',
@@ -365,6 +375,8 @@ export async function renderRbacMatrix(el, user, ctx) {
         draw();
       } catch (err) {
         toast(err.message, 'error');
+        resetBtn.disabled = false;
+        if (saveBtn) saveBtn.disabled = false;
       }
     });
   };

@@ -22,8 +22,8 @@ import {
   corbelDonut,
   debounce,
 } from '../components.js';
-import { renderAdminOpsSection } from './admin-ops.js?v=12';
-import { renderRbacMatrix } from './admin-rbac.js?v=4';
+import { renderAdminOpsSection } from './admin-ops.js?v=13';
+import { renderRbacMatrix } from './admin-rbac.js?v=5';
 
 export const ADMIN_NAV = [
   {

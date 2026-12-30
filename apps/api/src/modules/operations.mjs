@@ -73,8 +73,11 @@ export function registerOperationsRoutes(router) {
     const actor = requireRoles(req, OPS_ROLES);
     const eventId = await getEventIdFromReq(req);
     const status = asEnum(req.body?.attendanceStatus, 'Attendance status', ['scheduled', 'present', 'absent', 'completed']);
+    const existing = await db.prepare('SELECT id, attendance_status FROM volunteers WHERE id = ? AND event_id = ?').get(req.params.id, eventId);
+    if (!existing) throw new HttpError(404, 'Volunteer not found');
+    if (existing.attendance_status === status) return { ok: true, unchanged: true };
     await db.prepare('UPDATE volunteers SET attendance_status = ? WHERE id = ? AND event_id = ?').run(status, req.params.id, eventId);
-    await logAudit({ eventId, actor, action: 'volunteer.attendance_updated', entityType: 'volunteer', entityId: req.params.id, after: { status } });
+    await logAudit({ eventId, actor, action: 'volunteer.attendance_updated', entityType: 'volunteer', entityId: req.params.id, before: { status: existing.attendance_status }, after: { status } });
     return { ok: true };
   });
 

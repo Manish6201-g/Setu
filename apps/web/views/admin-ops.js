@@ -2,7 +2,7 @@ import { api, exportUrl } from '../api.js?v=6';
 import { esc, fmtIst, roleLabel } from '../state.js';
 import { icon } from '../icons.js';
 import { badge, statusBadge, openModal, closeModal, toast } from '../components.js';
-import { setRbacFocusUser } from './admin-rbac.js?v=4';
+import { setRbacFocusUser } from './admin-rbac.js?v=5';
 
 export async function renderAdminOpsSection(el, section, user, ctx) {
   if (section === 'volunteers') return renderVolunteers(el, ctx);
@@ -226,8 +226,12 @@ async function renderAnnouncements(el, ctx) {
       </div>
     </div>
   `;
-  el.querySelector('#ann-f').addEventListener('submit', async (e) => {
+  const annForm = el.querySelector('#ann-f');
+  annForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = annForm.querySelector('button[type="submit"]');
+    if (btn?.disabled) return;
+    if (btn) btn.disabled = true;
     try {
       await api('/api/v1/announcements', {
         method: 'POST',
@@ -235,7 +239,10 @@ async function renderAnnouncements(el, ctx) {
       });
       toast('Announcement broadcasted', 'success');
       ctx.refresh();
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+      toast(err.message, 'error');
+      if (btn) btn.disabled = false;
+    }
   });
 }
 

@@ -185,6 +185,9 @@ export function registerAuthRoutes(router) {
     if ((target.role_code === 'super_admin' || roleCode === 'super_admin') && actor.role !== 'super_admin') {
       throw new HttpError(403, 'Only a Super Admin can modify or assign the super_admin role');
     }
+    if (isActive === target.is_active && roleCode === target.role_code) {
+      return { ok: true, unchanged: true };
+    }
     await db.prepare('UPDATE users SET is_active = ?, role_code = ?, updated_at = ? WHERE id = ?').run(
       isActive,
       roleCode,

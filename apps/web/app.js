@@ -3,9 +3,9 @@ import { esc, initials, defaultPortalForRole, roleLabel, ADMIN_ROLES } from './s
 import { icon } from './icons.js';
 import { toast, skeletonDashboard } from './components.js?v=3';
 import { renderPublicLanding, renderLoginPage } from './views/public.js?v=41';
-import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=19';
+import { ADMIN_NAV, renderAdminSection } from './views/admin.js?v=20';
 import { renderCoordinatorPortal } from './views/coordinator.js?v=8';
-import { renderJudgePortal } from './views/judge.js?v=6';
+import { renderJudgePortal } from './views/judge.js?v=7';
 import { renderParticipantPortal } from './views/participant.js?v=7';
 
 const appEl = document.getElementById('app');

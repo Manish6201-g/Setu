@@ -1,5 +1,5 @@
 // Minimal PWA shell service worker (never caches private /api/ responses!)
-const CACHE = 'shasthra-shell-v35';
+const CACHE = 'shasthra-shell-v36';
 const ASSETS = ['/', '/index.html', '/styles.css', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

@@ -142,7 +142,15 @@ function openEvaluationModal(team, rubric, onDone) {
       d.querySelectorAll('[name^="c_"]').forEach((inp) => inp.addEventListener('input', calcTotal));
       calcTotal();
 
+      const draftBtn = d.querySelector('#eval-draft-btn');
+      const submitBtn = d.querySelector('#eval-submit-btn');
+      let savingEval = false;
+
       const send = async (submitFinal) => {
+        if (savingEval) return;
+        savingEval = true;
+        if (draftBtn) draftBtn.disabled = true;
+        if (submitBtn) submitBtn.disabled = true;
         const scores = rubric.criteria.map((c) => {
           const raw = d.querySelector(`[name="c_${c.id}"]`).value;
           return { criterionId: c.id, marks: raw === '' ? 0 : Number(raw) };
@@ -161,11 +169,16 @@ function openEvaluationModal(team, rubric, onDone) {
           closeModal();
           toast(submitFinal ? 'Final evaluation submitted & locked' : 'Draft saved', 'success');
           onDone();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) {
+          toast(err.message, 'error');
+          savingEval = false;
+          if (draftBtn) draftBtn.disabled = false;
+          if (submitBtn) submitBtn.disabled = false;
+        }
       };
 
-      d.querySelector('#eval-draft-btn').addEventListener('click', () => send(false));
-      d.querySelector('#eval-submit-btn').addEventListener('click', () => {
+      draftBtn.addEventListener('click', () => send(false));
+      submitBtn.addEventListener('click', () => {
         confirmAction({
           title: 'Lock Final Evaluation?',
           message: `Once submitted, your marks for ${team.name} cannot be edited directly. Any future change requires approved Admin correction.`,

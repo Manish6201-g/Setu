@@ -129,6 +129,9 @@ export function registerCoordinatorRoutes(router) {
 
     const status = req.body?.status ? asEnum(req.body.status, 'Status', ['active', 'upcoming', 'completed', 'cancelled']) : row.status;
     const isExtended = req.body?.isExtended != null ? (req.body.isExtended ? 1 : 0) : row.is_extended;
+    if (status === row.status && isExtended === row.is_extended) {
+      return { ok: true, unchanged: true };
+    }
     await db.prepare('UPDATE coordinator_lab_assignments SET status = ?, is_extended = ? WHERE id = ?').run(status, isExtended, row.id);
     await refreshCoordinatorScope(row.coordinator_id, eventId);
 
