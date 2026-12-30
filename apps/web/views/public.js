@@ -366,6 +366,7 @@ function mountLandingInteractions(root, { onOpenLogin }) {
   const stepTitle = root.querySelector('[data-step-title]');
   const stepDesc = root.querySelector('[data-step-desc]');
   const stepMeta = root.querySelector('[data-step-meta]');
+  const stepMobPill = root.querySelector('[data-step-mob-pill]');
   const stepArtSoft = root.querySelector('[data-sl-art-soft]');
   const stepArtSharp = root.querySelector('[data-sl-art-sharp]');
 
@@ -389,8 +390,10 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     activeStep = idx;
     rulerBtns.forEach((b, i) => {
       b.classList.toggle('is-active', i === idx);
+      b.classList.toggle('is-done', i < idx);
       b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
     });
+    if (stepMobPill) stepMobPill.textContent = step.label;
     const apply = () => {
       if (stepNum) stepNum.textContent = `0${step.n} / 0${JOURNEY_STEPS.length}`;
       if (stepTitle) {
@@ -783,6 +786,17 @@ function mountLandingInteractions(root, { onOpenLogin }) {
     });
   }
 
+  // Tracks fold/expand ("Show more" / "Show less" matching floo.design .fl-fold!)
+  const flFold = root.querySelector('[data-fl-fold]');
+  const flToggle = root.querySelector('[data-fl-toggle]');
+  if (flFold && flToggle) {
+    flToggle.addEventListener('click', () => {
+      const folded = flFold.classList.toggle('is-folded');
+      flToggle.textContent = folded ? 'Show more' : 'Show less';
+      flToggle.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    });
+  }
+
   // 7. Login, clean in-page anchor scrolling (keeps URL free of stale #hashes), & back-to-top
   root.querySelectorAll('[data-open-login]').forEach((el) => el.addEventListener('click', onOpenLogin));
   root.querySelectorAll('a[href^="#"]').forEach((link) => {
@@ -1017,9 +1031,9 @@ export function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 2. FEATURED 6 OFFICIAL TRACKS -->
-          <section class="fd-wrap fd-section" id="tracks">
-            <div class="fd-section-top" data-fd-reveal>
+          <!-- 2. FULL-BLEED 2x2 TRACKS SHOWCASE GRID + FOLD/EXPAND (exact floo.design #work .fl-fold!) -->
+          <section class="fd-work-section" id="tracks">
+            <div class="fd-wrap fd-section-top" style="margin-block-end:32px" data-fd-reveal>
               <div>
                 <p class="fd-eyebrow-mono">Tracks &amp; Themes • 06 Arenas</p>
                 <h2 class="fd-h2 fd-reveal-blur">Build what ${hlSpan('matters most.')}</h2>
@@ -1030,37 +1044,53 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               </p>
             </div>
 
-            <div class="fd-tracks-grid">
-              ${tracks.map((t, i) => {
-                const num = String(t.number || i + 1).padStart(2, '0');
-                return `
-                  <article class="fd-track-card" data-fd-reveal style="--d:${i * 55}ms">
-                    <div class="fd-track-glow" aria-hidden="true"></div>
-                    <div class="fd-track-head">
-                      <span class="fd-mono-tag">Track ${num}</span>
-                      <span class="fd-mono-muted">Winner Crowned</span>
-                    </div>
-                    <h3>${esc(t.name)}</h3>
-                    <p>${esc(t.description || t.desc || '')}</p>
-                    <div class="fd-track-foot">
-                      <span class="fd-chip">6 × 10 Rubric</span>
-                      <span class="fd-chip is-dark">60 Total</span>
-                    </div>
-                  </article>
-                `;
-              }).join('')}
+            <div class="fd-fl-fold is-folded" data-fl-fold>
+              <div class="fd-fl-grid">
+                ${tracks.map((t, i) => {
+                  const num = String(t.number || i + 1).padStart(2, '0');
+                  const tones = ['onyx', 'sky', 'sage', 'pearl', 'violet', 'ember'];
+                  const shortLabels = ['AI & ML', 'Cyber', 'IoT', 'MedTech', 'FinTech', 'Open'];
+                  const tone = tones[i % tones.length];
+                  return `
+                    <article class="fd-fl-card is-${tone}" data-fd-reveal style="--d:${Math.min(i * 45, 220)}ms">
+                      <div class="fd-fl-art" aria-hidden="true">
+                        <span class="fd-fl-ghost">${esc(shortLabels[i % shortLabels.length])}</span>
+                        <span class="fd-fl-orb"></span>
+                        <span class="fd-fl-gridlines"></span>
+                      </div>
+                      <button type="button" class="fd-fl-hover-pill" data-open-login>View Portal ↗</button>
+                      <div class="fd-fl-overlay">
+                        <div class="fd-fl-title-wrap">
+                          <span class="fd-fl-num">Track ${num}</span>
+                          <h3>${esc(t.name)}</h3>
+                          <p>${esc(t.description || t.desc || '')}</p>
+                        </div>
+                        <div class="fd-fl-pills">
+                          <span>Winner Crowned</span>
+                          <span>6×10 = 60</span>
+                        </div>
+                      </div>
+                    </article>
+                  `;
+                }).join('')}
+              </div>
+              <div class="fd-fl-more">
+                <button type="button" class="fd-btn-soft fd-fl-toggle" data-fl-toggle aria-expanded="false">Show more</button>
+              </div>
             </div>
 
-            <div class="fd-podium-bar" data-fd-reveal>
-              <div class="fd-podium-copy">
-                <strong>Winner in Every Track + Overall Top 3</strong>
-                <span>Grand overall podium plus 6 dedicated track champions</span>
-              </div>
-              <div class="fd-podium-pills">
-                <span class="fd-award is-gold">1st Overall</span>
-                <span class="fd-award">2nd Overall</span>
-                <span class="fd-award">3rd Overall</span>
-                <span class="fd-award is-mint">6 Track Winners</span>
+            <div class="fd-wrap">
+              <div class="fd-podium-bar" style="margin-top:42px" data-fd-reveal>
+                <div class="fd-podium-copy">
+                  <strong>Winner in Every Track + Overall Top 3</strong>
+                  <span>Grand overall podium plus 6 dedicated track champions</span>
+                </div>
+                <div class="fd-podium-pills">
+                  <span class="fd-award is-gold">1st Overall</span>
+                  <span class="fd-award">2nd Overall</span>
+                  <span class="fd-award">3rd Overall</span>
+                  <span class="fd-award is-mint">6 Track Winners</span>
+                </div>
               </div>
             </div>
           </section>
@@ -1115,6 +1145,9 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                 </div>
 
                 <div class="fd-ruler-wrap">
+                  <div class="fd-step-mob-pill-wrap">
+                    <span class="fd-step-mob-pill" data-step-mob-pill>${esc(JOURNEY_STEPS[0].label)}</span>
+                  </div>
                   <div class="fd-ruler" data-ruler-track role="group" aria-label="Hackathon flow steps">
                     <span class="fd-ruler-glider" data-ruler-glider aria-hidden="true"></span>
                     ${JOURNEY_STEPS.map((s, i) => `
@@ -1161,32 +1194,87 @@ export function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 5. OPERATIONS IN PRACTICE -->
+          <!-- 5. OPERATIONS, IN PRACTICE (exact floo.design #experience accordion + monogram badges + mono strip!) -->
           <section class="fd-wrap fd-section" id="operations">
-            <div class="fd-section-top" data-fd-reveal>
-              <div>
-                <p class="fd-eyebrow-mono">Platform Architecture</p>
-                <h2 class="fd-h2 fd-reveal-blur">Operations, in practice.</h2>
-              </div>
-              <p class="fd-sub">Five operational views with zero clutter and strict access boundaries.</p>
+            <div class="fd-center-head" data-fd-reveal>
+              <h2 class="fd-h2-split fd-reveal-blur">
+                <strong>Operations, in practice.</strong> <span>Every role runs inside its own clear boundary.</span>
+              </h2>
             </div>
 
-            <div class="fd-exp-list">
+            <div class="fd-exp-acc">
               ${[
-                { name: 'Admin Command Centre', role: 'Organisers · Leadership', desc: 'Check-in overview, participant roster, team-wise lab seating, coordinator shifts, judge progress, volunteers, announcements & reports.' },
-                { name: 'Lab Coordinator Desk', role: 'Assigned Lab Only', desc: 'Tracks individual participant IN/OUT strictly inside the assigned lab shift. Zero campus-gate or GPS tracking.' },
-                { name: 'Judge Evaluation Portal', role: 'Assigned Teams Only', desc: 'Uniform 6×10 = 60 rubric across all 6 tracks with independent, confidential scoring for every team.' },
-                { name: 'Participant My Venue', role: 'Private Venue Pass', desc: 'A calm, simple venue slip where participants can quickly check their assigned lab anytime.' },
-                { name: 'Volunteers & Live Ops', role: 'Shift Attendance', desc: 'Dedicated volunteer groups, timely announcements, schedule updates, and rapid on-ground support.' },
+                {
+                  mono: 'A', bg: '#16161a', name: 'Admin Command Centre', role: 'Organisers · Leadership', tag: 'Full Ops',
+                  bullets: [
+                    'Live check-in overview, participant roster & CSV import with duplicate checks',
+                    'Team-wise lab seating with capacity protection and shift coordination',
+                    'Judge progress tracking, winner podium export, announcements & audit trail',
+                  ],
+                  chips: ['Overview', 'Lab Seating', 'Reports', 'Roles & Access'],
+                },
+                {
+                  mono: 'L', bg: '#4f46e5', name: 'Lab Coordinator Desk', role: 'Assigned Lab Only', tag: 'Lab Only',
+                  bullets: [
+                    'Tracks individual participant IN/OUT strictly inside the assigned lab shift',
+                    'Records reason and timestamp for every exit with instant return toggle',
+                    'Zero campus-gate or GPS tracking — calm, privacy-respecting floor ops',
+                  ],
+                  chips: ['IN/OUT Log', 'Assigned Shift', 'Team View'],
+                },
+                {
+                  mono: 'J', bg: '#059669', name: 'Judge Evaluation Portal', role: 'Assigned Teams Only', tag: 'Assigned',
+                  bullets: [
+                    'Uniform 6 criteria × 10 max marks = 60 total across all 6 tracks',
+                    'Judges only view and score their own assigned teams confidentially',
+                    'Final submissions lock immediately to keep rankings fair and tamper-free',
+                  ],
+                  chips: ['6×10 Rubric', 'Confidential', 'Locked Submit'],
+                },
+                {
+                  mono: 'P', bg: '#d97706', name: 'Participant My Venue', role: 'Private Venue Pass', tag: 'Private',
+                  bullets: [
+                    'Clean, distraction-free slip showing exact assigned lab and seat block',
+                    'Manual refresh keeps the experience fast and lightweight during peak hours',
+                    'Complete isolation from admin, movement logs, and judging scores',
+                  ],
+                  chips: ['My Venue', 'Fast & Light', 'Private'],
+                },
+                {
+                  mono: 'V', bg: '#0284c7', name: 'Volunteers & Live Ops', role: 'Shift Attendance', tag: '24h Shift',
+                  bullets: [
+                    'Organised volunteer teams with clear reporting shifts and responsibilities',
+                    'Instant on-ground incident notes and timely event announcements',
+                    'Smooth coordination from morning check-in through final prize ceremony',
+                  ],
+                  chips: ['Shifts', 'Announcements', 'Support'],
+                },
               ].map((item, i) => `
-                <div class="fd-exp-row" data-fd-reveal style="--d:${i * 55}ms">
-                  <div class="fd-exp-left">
-                    <strong>${esc(item.name)}</strong>
-                    <span>${esc(item.role)}</span>
+                <details class="fd-exp-acc-item" ${i === 0 ? 'open' : ''} data-fd-reveal style="--d:${i * 45}ms">
+                  <summary class="fd-exp-acc-sum">
+                    <span class="fd-exp-mono" style="background:${item.bg}">${item.mono}</span>
+                    <span class="fd-exp-acc-meta">
+                      <strong>${esc(item.name)}</strong>
+                      <small>${esc(item.role)}</small>
+                    </span>
+                    <span class="fd-exp-acc-right">
+                      <span class="fd-mono-muted">${esc(item.tag)}</span>
+                      <i class="fd-plus" aria-hidden="true"></i>
+                    </span>
+                  </summary>
+                  <div class="fd-exp-acc-body">
+                    <ul>${item.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+                    <div class="fd-mono-pills">${item.chips.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
                   </div>
-                  <p>${esc(item.desc)}</p>
-                </div>
+                </details>
               `).join('')}
+            </div>
+
+            <div class="fd-skills-strip" data-fd-reveal>
+              <p class="fd-mono-muted">Built for SHASTRA 2027</p>
+              <div class="fd-mono-pills is-center">
+                ${['6 Official Tracks', '6×10 Uniform Rubric', 'QR Check-in', 'Team-Wise Labs', 'Lab-Only IN/OUT', 'Locked Judging', '6 Track Winners', 'Overall Top 3', 'IST Timings'].map((s) => `<span>${esc(s)}</span>`).join('')}
+              </div>
             </div>
           </section>
 
@@ -1223,22 +1311,23 @@ export function renderPublicLanding(container, { onOpenLogin }) {
             </div>
           </section>
 
-          <!-- 7. FAQ ACCORDION -->
+          <!-- 7. FAQ ACCORDION (exact floo.design centered #f3f4f7 rounded cards!) -->
           <section class="fd-wrap fd-section" id="faq">
-            <div class="fd-faq-layout">
-              <div data-fd-reveal>
-                <p class="fd-eyebrow-mono">Before we start</p>
-                <h2 class="fd-h2 fd-reveal-blur">FAQ.</h2>
-                <p class="fd-sub" style="margin-top:10px">Quick answers for participants, coordinators, and judges.</p>
-              </div>
-              <div class="fd-faq-list" data-fd-reveal>
-                ${FAQ_ITEMS.map((item, i) => `
-                  <details class="fd-faq-item" ${i === 0 ? 'open' : ''}>
-                    <summary>${esc(item.q)}</summary>
-                    <p>${esc(item.a)}</p>
-                  </details>
-                `).join('')}
-              </div>
+            <div class="fd-center-head" data-fd-reveal>
+              <h2 class="fd-h2-split fd-reveal-blur">
+                <strong>Before we start.</strong> <span>FAQ</span>
+              </h2>
+            </div>
+            <div class="fd-faq-cards" data-fd-reveal>
+              ${FAQ_ITEMS.map((item, i) => `
+                <details class="fd-faq-card" ${i === 0 ? 'open' : ''}>
+                  <summary>
+                    <span class="fd-faq-q">${esc(item.q)}</span>
+                    <i class="fd-plus" aria-hidden="true"></i>
+                  </summary>
+                  <p>${esc(item.a)}</p>
+                </details>
+              `).join('')}
             </div>
           </section>
         </main>
@@ -1347,42 +1436,35 @@ export function renderPublicLanding(container, { onOpenLogin }) {
 export function renderLoginPage(container, { onBack, onLoggedIn }) {
   teardownLanding();
   container.innerHTML = `
-    <div class="auth-page">
-      <aside class="auth-aside">
-        <div class="auth-logo-wrap">
-          <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" decoding="async" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
-        </div>
-        <div class="stack">
-          <h1 style="font-size:30px;line-height:1.2;color:var(--gold-300)">One portal for every SHASTRA 2027 role.</h1>
-          <p style="color:#dfd1bc;font-size:14.5px;line-height:1.6">
-            Sign in with your assigned account to access your workspace. Participants view their assigned lab,
-            coordinators manage their active lab, and judges review only their assigned teams.
-          </p>
-        </div>
-        <p style="font-size:12px;color:var(--text-muted)">by Code<span class="codezen-accent">Zen</span> • CGC University Mohali • Feb 20–21, 2027</p>
-      </aside>
-      <main id="main-content" class="auth-main">
-        <div class="card auth-card">
-          <div class="row-between" style="margin-bottom:18px">
-            <div>
-              <h2 style="font-size:21px">Sign in to Portal</h2>
-              <p style="font-size:13px;color:var(--text-muted);margin-top:2px">Use your individual SHASTRA account</p>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="auth-back-btn">← Home</button>
+    <div class="fd-auth">
+      <div class="fd-auth-bg" aria-hidden="true"></div>
+      <main id="main-content" class="fd-auth-shell">
+        <button type="button" class="fd-auth-back" id="auth-back-btn">← Back to SHASTRA 2027</button>
+        <div class="fd-auth-card">
+          <div class="fd-auth-brand">
+            <span class="fd-auth-emblem" aria-hidden="true">
+              <img src="/assets/shastra-logo.webp?v=1" width="680" height="383" fetchpriority="high" decoding="async" alt="SHASTRA — Mind Over Weapon, by CodeZen" />
+            </span>
+            <span class="fd-status-pill is-sm"><i class="fd-lamp" aria-hidden="true"></i>SHASTRA 2027</span>
           </div>
-          <form id="login-form" class="stack-sm">
-            <div class="field">
+          <div class="fd-auth-head">
+            <h1>Sign in to Portal</h1>
+            <p>One calm workspace for participants, lab coordinators, judges, and CodeZen leadership.</p>
+          </div>
+          <form id="login-form" class="fd-auth-form">
+            <div class="fd-auth-field">
               <label for="login-email">Email address</label>
-              <input id="login-email" name="email" type="email" class="input" autocomplete="email" required placeholder="you@example.com" />
+              <input id="login-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
             </div>
-            <div class="field">
+            <div class="fd-auth-field">
               <label for="login-password">Password</label>
-              <input id="login-password" name="password" type="password" class="input" autocomplete="current-password" required placeholder="Enter password" />
+              <input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter password" />
             </div>
             <div id="login-error" class="alert alert-red" hidden></div>
-            <button type="submit" class="btn btn-primary btn-lg btn-block" id="login-submit-btn">Sign In</button>
+            <button type="submit" class="fd-auth-submit" id="login-submit-btn">Sign In</button>
           </form>
         </div>
+        <p class="fd-auth-foot">CodeZen • CGC University Mohali • Feb 20–21, 2027</p>
       </main>
     </div>
   `;
