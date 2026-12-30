@@ -3336,38 +3336,27 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
    - Mobile Active Step Pill above 5-Step Ruler + Done State
    - Matching Studio Login Page (.fd-auth)
    ══════════════════════════════════════════════════════════════════════════ */
-.fd-work-section { padding-block: 86px 48px; }
+.fd-work-section { padding-block: 72px 44px; }
 .fd-fl-fold {
   position: relative;
-  max-inline-size: 1440px;
+  max-inline-size: 1200px;
   margin-inline: auto;
-  padding-inline: 16px;
+  padding-inline: 20px;
 }
 .fd-fl-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.fd-fl-fold.is-folded .fd-fl-card:nth-child(n+5) { display: none; }
-.fd-fl-more {
-  display: flex;
-  justify-content: center;
-  margin-top: 24px;
-}
-.fd-fl-toggle {
-  min-inline-size: 148px;
-  justify-content: center;
-  font-weight: 500;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .fd-fl-card {
   position: relative;
-  aspect-ratio: 4 / 3;
-  border-radius: 20px;
+  min-block-size: 215px;
+  border-radius: 16px;
   overflow: hidden;
   display: flex;
   align-items: flex-end;
-  padding: 28px;
-  transition: transform .42s var(--ease);
+  padding: 20px;
+  transition: transform .36s var(--ease);
 }
 .fd-fl-card.is-onyx   { background: linear-gradient(145deg, #0d0e13 0%, #1d202b 100%); color: #fff; }
 .fd-fl-card.is-sky    { background: linear-gradient(145deg, #e7eef7 0%, #cddbef 100%); color: #16161a; }
@@ -3383,50 +3372,50 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
 }
 .fd-fl-ghost {
   position: absolute;
-  inset-block-start: 14%;
-  inset-inline-start: 6%;
-  font-size: clamp(64px, 9.5vw, 132px);
+  inset-block-start: 14px;
+  inset-inline-start: 18px;
+  font-size: clamp(34px, 3.8vw, 52px);
   font-weight: 600;
-  letter-spacing: -0.055em;
-  line-height: 0.9;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
   opacity: 0.09;
-  transition: transform .7s var(--ease), opacity .4s var(--ease);
+  transition: transform .6s var(--ease), opacity .35s var(--ease);
 }
 .fd-fl-orb {
   position: absolute;
-  inset-block-start: -18%;
-  inset-inline-end: -10%;
-  inline-size: 56%;
+  inset-block-start: -24%;
+  inset-inline-end: -14%;
+  inline-size: 52%;
   aspect-ratio: 1;
   border-radius: 50%;
   background: radial-gradient(circle, currentColor 0%, transparent 68%);
-  opacity: 0.08;
-  transition: transform .7s var(--ease);
+  opacity: 0.07;
+  transition: transform .6s var(--ease);
 }
 .fd-fl-gridlines {
   position: absolute;
   inset: 0;
   background-image: linear-gradient(currentColor 1px, transparent 1px), linear-gradient(90deg, currentColor 1px, transparent 1px);
-  background-size: 44px 44px;
+  background-size: 32px 32px;
   opacity: 0.04;
 }
-.fd-fl-card:hover .fd-fl-ghost { transform: translate3d(10px, -6px, 0) scale(1.03); opacity: 0.14; }
-.fd-fl-card:hover .fd-fl-orb { transform: scale(1.14); }
+.fd-fl-card:hover .fd-fl-ghost { transform: translate3d(6px, -3px, 0); opacity: 0.14; }
+.fd-fl-card:hover .fd-fl-orb { transform: scale(1.1); }
 .fd-fl-hover-pill {
   position: absolute;
-  inset-block-start: 18px;
-  inset-inline-end: 18px;
-  padding: 8px 14px;
+  inset-block-start: 14px;
+  inset-inline-end: 14px;
+  padding: 6px 11px;
   border-radius: 999px;
   border: none;
   background: #ffffff;
   color: #141418;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 500;
-  box-shadow: 0 10px 24px -10px rgba(0,0,0,0.28);
+  box-shadow: 0 8px 20px -10px rgba(0,0,0,0.28);
   opacity: 0;
-  transform: translate3d(0, 6px, 0);
-  transition: opacity .26s var(--ease), transform .26s var(--ease);
+  transform: translate3d(0, 4px, 0);
+  transition: opacity .24s var(--ease), transform .24s var(--ease);
   cursor: pointer;
   z-index: 3;
 }
@@ -3436,61 +3425,63 @@ body:has(.fd-landing) .toast-region { inset-block-end: 78px; }
   z-index: 2;
   inline-size: 100%;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 42px;
 }
-.fd-fl-title-wrap { max-inline-size: 72%; }
+.fd-fl-title-wrap { max-inline-size: 100%; }
 .fd-fl-num {
   display: inline-block;
   font-family: var(--fd-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   opacity: 0.65;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .fd-fl-card h3 {
-  font-size: clamp(20px, 2.2vw, 28px);
+  font-size: clamp(16.5px, 1.45vw, 19px);
   font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  margin: 0 0 8px;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+  margin: 0 0 6px;
 }
 .fd-fl-card p {
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.45;
   opacity: 0.76;
   margin: 0;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 .fd-fl-pills {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   flex: none;
 }
 .fd-fl-pills span {
   font-family: var(--fd-mono);
-  font-size: 10px;
-  padding: 5px 10px;
+  font-size: 9.5px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   background: color-mix(in srgb, currentColor 7%, transparent);
   white-space: nowrap;
 }
-@media (max-width: 760px) {
-  .fd-work-section { padding-block: 56px 32px; }
-  .fd-fl-fold { padding-inline: 10px; }
-  .fd-fl-grid { grid-template-columns: 1fr; gap: 8px; }
-  .fd-fl-card { padding: 20px; aspect-ratio: 4 / 3.2; }
-  .fd-fl-overlay { flex-direction: column; align-items: flex-start; gap: 12px; }
-  .fd-fl-title-wrap { max-inline-size: 100%; }
-  .fd-fl-pills { flex-direction: row; align-items: center; }
-  .fd-fl-hover-pill { opacity: 1; transform: none; padding: 6px 11px; font-size: 11px; }
+@media (max-width: 960px) {
+  .fd-fl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .fd-work-section { padding-block: 52px 32px; }
+  .fd-fl-fold { padding-inline: 14px; }
+  .fd-fl-grid { grid-template-columns: 1fr; gap: 10px; }
+  .fd-fl-card { padding: 18px; min-block-size: 185px; }
+  .fd-fl-hover-pill { opacity: 1; transform: none; padding: 5px 10px; font-size: 10.5px; }
 }
 
 /* Mobile active step pill above ruler (exact floo.design step_42_shot_5.png!) */

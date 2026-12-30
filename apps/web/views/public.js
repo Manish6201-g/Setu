@@ -1063,7 +1063,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
               </p>
             </div>
 
-            <div class="fd-fl-fold is-folded" data-fl-fold>
+            <div class="fd-fl-fold" data-fl-fold>
               <div class="fd-fl-grid">
                 ${tracks.map((t, i) => {
                   const num = String(t.number || i + 1).padStart(2, '0');
@@ -1071,7 +1071,7 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                   const shortLabels = ['AI & ML', 'Cyber', 'IoT', 'MedTech', 'FinTech', 'Open'];
                   const tone = tones[i % tones.length];
                   return `
-                    <article class="fd-fl-card is-${tone}" data-fd-reveal style="--d:${Math.min(i * 45, 220)}ms">
+                    <article class="fd-fl-card is-${tone}" data-fd-reveal style="--d:${Math.min(i * 40, 200)}ms">
                       <div class="fd-fl-art" aria-hidden="true">
                         <span class="fd-fl-ghost">${esc(shortLabels[i % shortLabels.length])}</span>
                         <span class="fd-fl-orb"></span>
@@ -1092,9 +1092,6 @@ export function renderPublicLanding(container, { onOpenLogin }) {
                     </article>
                   `;
                 }).join('')}
-              </div>
-              <div class="fd-fl-more">
-                <button type="button" class="fd-btn-soft fd-fl-toggle" data-fl-toggle aria-expanded="false">Show more</button>
               </div>
             </div>
 
