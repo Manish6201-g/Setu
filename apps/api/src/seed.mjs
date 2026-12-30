@@ -90,7 +90,7 @@ export async function seedDatabase({ force = false, passwords = {} } = {}) {
     // 2. Users (passwords come from args, env vars, or random generation — no hardcoded passwords)
     const userDefs = [
       ['admin', 'admin@shasthra.in', 'Manish Sharma', '+91 98765 00001', 'super_admin'],
-      ['president', 'president@codezen.in', 'Riya Kapoor', '+91 98765 00002', 'president'],
+      ['president', 'president@codezen.in', 'Riya Kapoor', '+91 98765 00002', 'event_admin'],
       ['checkin', 'checkin@shasthra.in', 'Ananya Verma', '+91 98765 00003', 'checkin_coordinator'],
       ['coord1', 'coord.lab04@shasthra.in', 'Kabir Mehta', '+91 98765 00011', 'lab_coordinator'],
       ['coord2', 'coord.lab01@shasthra.in', 'Sneha Gill', '+91 98765 00012', 'lab_coordinator'],

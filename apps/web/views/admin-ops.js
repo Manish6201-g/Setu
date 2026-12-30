@@ -295,12 +295,9 @@ async function renderUsers(el, currentUser, ctx) {
   const roleOptions = (selected) => [
     ...(isSuper ? [['super_admin', 'Super Admin']] : []),
     ['event_admin', 'Event Admin'],
-    ['president', 'President'],
     ['checkin_coordinator', 'Check-in Coordinator'],
     ['lab_coordinator', 'Lab Coordinator'],
     ['judge', 'Judge'],
-    ['volunteer', 'Volunteer'],
-    ['security_staff', 'Security Staff'],
   ].map(([v, l]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${l}</option>`).join('');
 
   el.innerHTML = `

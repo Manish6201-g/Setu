@@ -465,18 +465,18 @@ test('RBAC Matrix: Super Admin controls role permissions and per-user overrides'
   });
   assert.equal(lockTry.status, 400);
 
-  // Revoke 'audit.view' from president -> president immediately gets 403 on /api/v1/audit-logs
-  const presPerms = matrix.json.rolePermissions.president.filter((k) => k !== 'audit.view');
-  const updRole = await req('/api/v1/rbac/roles/president', {
+  // Revoke 'audit.view' from event_admin -> event_admin immediately gets 403 on /api/v1/audit-logs
+  const adminRolePerms = matrix.json.rolePermissions.event_admin.filter((k) => k !== 'audit.view');
+  const updRole = await req('/api/v1/rbac/roles/event_admin', {
     method: 'PUT',
     token: adminToken,
-    body: { permissions: presPerms },
+    body: { permissions: adminRolePerms },
   });
   assert.equal(updRole.status, 200);
   const blockedAudit = await req('/api/v1/audit-logs', { token: presToken });
   assert.equal(blockedAudit.status, 403);
 
-  // Per-user override: grant 'audit.view' back ONLY to this president user -> succeeds (200)
+  // Per-user override: grant 'audit.view' back ONLY to this event_admin user -> succeeds (200)
   const presUser = matrix.json.users.find((u) => u.email === 'president@codezen.in');
   const ovRes = await req(`/api/v1/rbac/users/${presUser.id}`, {
     method: 'PUT',
@@ -487,7 +487,7 @@ test('RBAC Matrix: Super Admin controls role permissions and per-user overrides'
   const allowedAudit = await req('/api/v1/audit-logs', { token: presToken });
   assert.equal(allowedAudit.status, 200);
 
-  // Reset RBAC back to clean defaults -> president keeps 'audit.view'
+  // Reset RBAC back to clean defaults -> event_admin keeps 'audit.view'
   const reset = await req('/api/v1/rbac/reset', { method: 'POST', token: adminToken, body: {} });
   assert.equal(reset.status, 200);
   const afterReset = await req('/api/v1/audit-logs', { token: presToken });

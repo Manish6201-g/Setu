@@ -7,12 +7,9 @@ import { cacheGet, cacheSet, cacheInvalidatePrefix } from './cache.mjs';
 export const RBAC_ROLES = [
   { code: 'super_admin', label: 'Super Admin', desc: 'Full executive system access (locked)', locked: true },
   { code: 'event_admin', label: 'Event Admin', desc: 'Manage event operations, labs, teams & staff' },
-  { code: 'president', label: 'President', desc: 'Executive oversight across hackathon operations' },
   { code: 'checkin_coordinator', label: 'Check-in Coordinator', desc: 'QR check-in desk, verification & team lab allocation' },
   { code: 'lab_coordinator', label: 'Lab Coordinator', desc: 'Lab-only roster & IN/OUT movement tracking' },
   { code: 'judge', label: 'Judge', desc: 'Assigned team review & 6×10 rubric evaluation' },
-  { code: 'volunteer', label: 'Volunteer', desc: 'Operational support & schedule visibility' },
-  { code: 'security_staff', label: 'Security Staff', desc: 'Incidents & on-ground safety coordination' },
   { code: 'team_leader', label: 'Team Leader', desc: 'Participant venue-only pass' },
   { code: 'participant', label: 'Participant', desc: 'Participant venue-only pass' },
 ];
@@ -119,7 +116,6 @@ const ADMIN_DEFAULTS = ALL_PERMISSION_KEYS.filter((k) => k !== 'rbac.manage');
 export const DEFAULT_ROLE_PERMISSIONS = {
   super_admin: [...ALL_PERMISSION_KEYS],
   event_admin: [...ADMIN_DEFAULTS],
-  president: [...ADMIN_DEFAULTS],
   checkin_coordinator: [
     'participants.view', 'teams.view', 'checkin.access', 'checkin.scan', 'labs.view', 'labs.allocate',
   ],
@@ -128,12 +124,6 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   ],
   judge: [
     'evaluations.score', 'teams.view',
-  ],
-  volunteer: [
-    'volunteers.view', 'incidents.view',
-  ],
-  security_staff: [
-    'incidents.view', 'incidents.manage', 'movement.view',
   ],
   team_leader: [],
   participant: [],
