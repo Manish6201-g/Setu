@@ -4027,8 +4027,8 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
  */
 .ps-root {
   --ps-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ps-pill-h: 36px;
-  --ps-dot: 24px;
+  --ps-pill-h: 40px;
+  --ps-dot: 26px;
   position: relative;
   width: 100%;
   background: var(--fd-page);
@@ -4107,6 +4107,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   position: absolute;
   inset: 0;
   pointer-events: none;
+  isolation: isolate;
 }
 
 .ps-bdot {
@@ -4237,7 +4238,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   position: absolute;
   top: 50%;
   left: 0;
-  padding: 0 12px 0 8px;
+  padding: 0 14px 0 8px;
   font-family: var(--fd-sans);
   font-size: 13px;
   font-weight: 500;
@@ -4247,9 +4248,12 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   color: var(--fd-btn-ink);
   will-change: transform, opacity;
 }
+.ps-pill[data-flip="1"] .ps-name:not(.ps-old) {
+  padding: 0 8px 0 14px;
+}
 
 .ps-pill.is-swap .ps-name:not(.ps-old) {
-  animation: ps-word 0.34s var(--ps-ease) forwards;
+  animation: ps-name-in 0.32s var(--ps-ease) forwards;
 }
 
 .ps-old {
@@ -4257,7 +4261,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   pointer-events: none;
 }
 .ps-old.is-out {
-  animation: ps-out 0.24s ease forwards;
+  animation: ps-name-out 0.24s ease forwards;
 }
 
 .ps-tip {
@@ -4302,6 +4306,11 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   display: inline-flex;
   align-items: center;
   height: var(--ps-pill-h);
+}
+.ps-measure-pill .ps-name {
+  position: static;
+  transform: none !important;
+  will-change: auto;
 }
 .ps-measure-dot {
   display: inline-block;
@@ -4398,7 +4407,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   position: relative;
   width: 100%;
   aspect-ratio: 616 / 486;
-  max-height: clamp(240px, 46svh, 460px);
+  max-height: clamp(270px, 54svh, 500px);
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -4423,7 +4432,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
 }
 .ps-l {
   stroke: currentColor;
-  stroke-width: 1.45;
+  stroke-width: 1.5;
 }
 .ps-z {
   stroke: color-mix(in srgb, var(--fd-ink) 26%, transparent);
@@ -4431,7 +4440,7 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
 }
 .ps-d {
   fill: none;
-  stroke: color-mix(in srgb, var(--fd-ink) 22%, transparent);
+  stroke: color-mix(in srgb, var(--fd-ink) 24%, transparent);
   stroke-width: 1;
   stroke-dasharray: 3 4;
   stroke-linecap: round;
@@ -4453,10 +4462,10 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
 }
 .ps-t {
   font-family: var(--fd-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  fill: var(--fd-muted);
+  fill: var(--fd-body);
   opacity: 0;
 }
 
@@ -4498,6 +4507,26 @@ details[open] > summary .fd-plus { transform: rotate(45deg); }
   to {
     opacity: 0;
     transform: translate3d(0, -6px, 0);
+  }
+}
+@keyframes ps-name-in {
+  from {
+    opacity: 0;
+    translate: 0 7px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes ps-name-out {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -7px;
   }
 }
 @keyframes ps-word {

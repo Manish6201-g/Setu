@@ -58,7 +58,7 @@ const CLS = {
 
 const EASE = 'cubic-bezier(.22,1,.36,1)';
 const MOTION = { lag: 0.82, smooth: 90, neck: 120 };
-const TICK = { rest: 14, peak: 34, reach: 90, w: 1 };
+const TICK = { rest: 12, peak: 34, reach: 96, w: 1 };
 const PAD = 8;
 const Y = 26;
 const FLIP_MS = 760;
@@ -123,8 +123,8 @@ export function renderProcessStepperSection(steps = SHASTRA_PROCESS_STEPS, uid =
           <div class="ps-track" data-ps-track>
             <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
               <filter id="${uid}-goo" x="-5%" y="-60%" width="110%" height="220%" color-interpolation-filters="sRGB">
-                <feGaussianBlur stdDeviation="5" />
-                <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 30 -13" />
+                <feGaussianBlur stdDeviation="5.5" />
+                <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 28 -12" />
               </filter>
             </svg>
             <svg class="ps-ticks" data-ps-ticks stroke-width="1" stroke-linecap="round" aria-hidden="true"></svg>
@@ -319,6 +319,7 @@ export function mountProcessStepper(container, steps = SHASTRA_PROCESS_STEPS, ui
     const left = a - vt / 2;
     pill.style.width = `${vt.toFixed(2)}px`;
     pill.style.transform = `translate3d(${left.toFixed(2)}px,0,0)`;
+    pill.dataset.flip = flip ? '1' : '0';
     num.style.transform = `translate3d(${(Nt - k.dot / 2 - left).toFixed(2)}px,0,0)`;
     name.style.transform = `translate3d(${((flip ? Nt - half - nw[cur] : Nt + half) - left).toFixed(2)}px,-50%,0)`;
     if (now < oldUntil) old.style.transform = `translate3d(${((oldFlip ? Nt - half - oldW : Nt + half) - left).toFixed(2)}px,-50%,0)`;
@@ -400,7 +401,7 @@ export function mountProcessStepper(container, steps = SHASTRA_PROCESS_STEPS, ui
       for (let j = 0; j < c; j += 1) xs.push(tt[g] + Math.round((j * gw) / c));
     }
     xs.push(tt[n - 1]);
-    S.setAttribute('viewBox', `0 0 ${W} ${Y}`);
+    S.setAttribute('viewBox', `0 0 ${W} ${Y * 2}`);
     S.replaceChildren();
     ticks = xs
       .filter((x) => tt.every((t) => Math.abs(x - t) >= k.dot / 2 + 4))
